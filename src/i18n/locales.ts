@@ -25,6 +25,15 @@ export const resources = {
           description: "预留文字识别、翻译、清字和重新嵌入图片的处理流水线。",
         },
       },
+      import: {
+        eyebrow: "Local library",
+        title: "Import folder",
+        description: "Select an image folder and persist it to the local library.",
+        action: "Import Folder",
+        busy: "Importing",
+        success: "Imported {{title}} with {{count}} page.",
+        errorFallback: "Import failed.",
+      },
       language: {
         label: "语言",
         chinese: "中文",
@@ -72,6 +81,15 @@ export const resources = {
           title: "OCR + AI Translation",
           description: "Reserved for OCR, translation, text cleanup, and image re-embedding.",
         },
+      },
+      import: {
+        eyebrow: "Local library",
+        title: "Import folder",
+        description: "Select an image folder and persist it to the local library.",
+        action: "Import Folder",
+        busy: "Importing",
+        success: "Imported {{title}} with {{count}} page.",
+        errorFallback: "Import failed.",
       },
       language: {
         label: "Language",

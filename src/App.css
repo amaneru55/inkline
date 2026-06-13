@@ -159,6 +159,44 @@ input {
   max-width: 760px;
 }
 
+.import-panel {
+  width: min(760px, 100%);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 20px;
+  align-items: end;
+}
+
+.import-panel h2 {
+  margin: 0;
+  color: var(--foreground);
+  font-size: 1.5rem;
+}
+
+.import-panel p:not(.eyebrow) {
+  margin: 8px 0 0;
+  max-width: 560px;
+  color: var(--muted);
+}
+
+.import-actions {
+  min-width: 220px;
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+}
+
+.primary-action {
+  color: var(--accent-foreground);
+  background: var(--accent);
+}
+
+.import-status {
+  min-height: 1.5rem;
+  color: var(--muted);
+  font-size: 0.92rem;
+}
+
 .eyebrow {
   margin: 0 0 12px;
   color: var(--accent);
@@ -233,6 +271,10 @@ h1 {
   }
 
   .capability-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .import-panel {
     grid-template-columns: 1fr;
   }
 

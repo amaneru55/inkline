@@ -1,6 +1,7 @@
 import { motion } from "motion/react";
 import { useTranslation } from "react-i18next";
 import { LanguageSwitcher } from "./LanguageSwitcher";
+import { LocalFolderImportPanel } from "./LocalFolderImportPanel";
 import { ThemeSwitcher } from "./ThemeSwitcher";
 
 type Capability = {
@@ -54,6 +55,8 @@ export function AppShell() {
         <h1>{t("app.title")}</h1>
         <p className="lede">{t("app.subtitle")}</p>
       </motion.section>
+
+      <LocalFolderImportPanel />
 
       <section className="capability-grid" aria-label={t("capabilities.label")}>
         {capabilities.map((capability) => (
