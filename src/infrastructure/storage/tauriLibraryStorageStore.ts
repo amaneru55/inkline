@@ -5,6 +5,7 @@ import type { LibraryStorageStore } from "../../core/storage";
 import {
   type LibrarySnapshot,
   parseDatabaseInfo,
+  parseLibraryItems,
   parseLibrarySnapshot,
   parseOptionalLibrarySnapshot,
   parseOptionalStorageReadingProgress,
@@ -21,6 +22,9 @@ export const createTauriLibraryStorageStore = (
   },
   async importLocalFolder(path: string) {
     return parseLibrarySnapshot(await invokeCommand("storage_import_local_folder", { path }));
+  },
+  async listLibraryItems() {
+    return parseLibraryItems(await invokeCommand("storage_list_library_items"));
   },
   async saveLibrarySnapshot(snapshot: LibrarySnapshot) {
     return parseLibrarySnapshot(

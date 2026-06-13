@@ -30,6 +30,8 @@ export const parseDatabaseInfo = (value: unknown): DatabaseInfo => databaseInfoS
 export const parseLibrarySnapshot = (value: unknown): LibrarySnapshot =>
   librarySnapshotSchema.parse(value);
 
+export const parseLibraryItems = (value: unknown) => z.array(libraryItemSchema).parse(value);
+
 export const parseOptionalLibrarySnapshot = (value: unknown): LibrarySnapshot | null =>
   z.union([librarySnapshotSchema, z.null()]).parse(value);
 

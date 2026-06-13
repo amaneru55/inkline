@@ -133,6 +133,15 @@ pub fn storage_get_library_snapshot<R: Runtime>(
 }
 
 #[tauri::command]
+pub fn storage_list_library_items<R: Runtime>(
+    app: AppHandle<R>,
+) -> Result<Vec<LibraryItemRecord>, String> {
+    let path = database_path(&app)?;
+    let connection = open_database(&path)?;
+    list_library_items(&connection)
+}
+
+#[tauri::command]
 pub fn storage_upsert_reading_progress<R: Runtime>(
     app: AppHandle<R>,
     progress: ReadingProgressRecord,
@@ -625,6 +634,39 @@ fn get_library_item(connection: &Connection, manga_id: &str) -> Result<LibraryIt
         .map_err(|error| format!("Failed to read library item: {error}"))
 }
 
+fn list_library_items(connection: &Connection) -> Result<Vec<LibraryItemRecord>, String> {
+    let mut statement = connection
+        .prepare(
+            "
+            SELECT id, manga_id, title, favorite, tags_json, rating, last_read_at, created_at, updated_at
+            FROM library_item
+            ORDER BY updated_at DESC, title ASC
+            ",
+        )
+        .map_err(|error| format!("Failed to prepare library item query: {error}"))?;
+
+    let rows = statement
+        .query_map([], |row| {
+            let tags_json: String = row.get(4)?;
+            let favorite: i64 = row.get(3)?;
+
+            Ok(LibraryItemRecord {
+                id: row.get(0)?,
+                manga_id: row.get(1)?,
+                title: row.get(2)?,
+                favorite: favorite != 0,
+                tags: deserialize_json(&tags_json).map_err(json_error_to_sql)?,
+                rating: row.get(5)?,
+                last_read_at: row.get(6)?,
+                created_at: row.get(7)?,
+                updated_at: row.get(8)?,
+            })
+        })
+        .map_err(|error| format!("Failed to read library items: {error}"))?;
+
+    collect_rows(rows, "library item")
+}
+
 fn upsert_reading_progress(
     connection: &mut Connection,
     progress: &ReadingProgressRecord,
@@ -773,6 +815,19 @@ mod tests {
             .expect("progress exists");
 
         assert_eq!(stored, progress);
+    }
+
+    #[test]
+    fn lists_library_items() {
+        let temp_dir = tempfile::tempdir().expect("temp dir");
+        let path = temp_dir.path().join("library.sqlite3");
+        let mut connection = open_database(&path).expect("database");
+        let snapshot = fixture_snapshot();
+
+        upsert_library_snapshot(&mut connection, &snapshot).expect("upsert snapshot");
+        let items = list_library_items(&connection).expect("list items");
+
+        assert_eq!(items, vec![snapshot.library_item]);
     }
 
     fn fixture_snapshot() -> LibrarySnapshot {

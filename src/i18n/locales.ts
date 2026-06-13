@@ -34,6 +34,12 @@ export const resources = {
         success: "Imported {{title}} with {{count}} page.",
         errorFallback: "Import failed.",
       },
+      library: {
+        label: "Local library",
+        title: "Library",
+        empty: "No imported folders yet.",
+        itemMeta: "Updated {{updatedAt}}",
+      },
       language: {
         label: "语言",
         chinese: "中文",
@@ -90,6 +96,12 @@ export const resources = {
         busy: "Importing",
         success: "Imported {{title}} with {{count}} page.",
         errorFallback: "Import failed.",
+      },
+      library: {
+        label: "Local library",
+        title: "Library",
+        empty: "No imported folders yet.",
+        itemMeta: "Updated {{updatedAt}}",
       },
       language: {
         label: "Language",

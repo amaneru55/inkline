@@ -74,7 +74,11 @@ describe("LocalFolderImportPanel", () => {
       .mockResolvedValue(snapshot);
 
     render(
-      <LocalFolderImportPanel importLocalFolder={importLocalFolder} selectFolder={selectFolder} />,
+      <LocalFolderImportPanel
+        importLocalFolder={importLocalFolder}
+        listLibraryItems={() => Promise.resolve([])}
+        selectFolder={selectFolder}
+      />,
     );
 
     await userEvent.click(screen.getByRole("button", { name: "Import Folder" }));
@@ -83,12 +87,29 @@ describe("LocalFolderImportPanel", () => {
     expect(screen.getByText("Imported Inkline with 1 page.")).toBeInTheDocument();
   });
 
+  it("loads persisted library items", async () => {
+    render(
+      <LocalFolderImportPanel
+        importLocalFolder={() => Promise.resolve(snapshot)}
+        listLibraryItems={() => Promise.resolve([snapshot.libraryItem])}
+        selectFolder={() => Promise.resolve(null)}
+      />,
+    );
+
+    await waitFor(() => expect(screen.getByText("Inkline")).toBeInTheDocument());
+    expect(screen.getByText("Updated 2026-06-13T12:00:00Z")).toBeInTheDocument();
+  });
+
   it("does not import when folder selection is cancelled", async () => {
     const selectFolder = vi.fn<() => Promise<string | null>>().mockResolvedValue(null);
     const importLocalFolder = vi.fn<(path: string) => Promise<LibrarySnapshot>>();
 
     render(
-      <LocalFolderImportPanel importLocalFolder={importLocalFolder} selectFolder={selectFolder} />,
+      <LocalFolderImportPanel
+        importLocalFolder={importLocalFolder}
+        listLibraryItems={() => Promise.resolve([])}
+        selectFolder={selectFolder}
+      />,
     );
 
     await userEvent.click(screen.getByRole("button", { name: "Import Folder" }));

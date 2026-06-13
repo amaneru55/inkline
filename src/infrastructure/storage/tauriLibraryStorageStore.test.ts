@@ -71,6 +71,10 @@ describe("createTauriLibraryStorageStore", () => {
         return snapshot;
       }
 
+      if (command === "storage_list_library_items") {
+        return [snapshot.libraryItem];
+      }
+
       return null;
     });
 
@@ -79,7 +83,12 @@ describe("createTauriLibraryStorageStore", () => {
       schemaVersion: 1,
     });
     await expect(store.getLibrarySnapshot("manga:one")).resolves.toEqual(snapshot);
-    expect(calls).toEqual(["storage_init_database", "storage_get_library_snapshot"]);
+    await expect(store.listLibraryItems()).resolves.toEqual([snapshot.libraryItem]);
+    expect(calls).toEqual([
+      "storage_init_database",
+      "storage_get_library_snapshot",
+      "storage_list_library_items",
+    ]);
   });
 
   it("persists reading progress through the typed boundary", async () => {
