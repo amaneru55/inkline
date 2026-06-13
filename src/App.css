@@ -180,7 +180,7 @@ input {
 }
 
 .import-actions {
-  min-width: 220px;
+  min-width: 320px;
   display: grid;
   gap: 10px;
   justify-items: start;
@@ -387,6 +387,11 @@ h1 {
 
   .import-panel {
     grid-template-columns: 1fr;
+  }
+
+  .import-actions {
+    min-width: 0;
+    width: 100%;
   }
 
   .capability-grid article {

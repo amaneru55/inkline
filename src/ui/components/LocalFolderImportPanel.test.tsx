@@ -91,6 +91,28 @@ describe("LocalFolderImportPanel", () => {
     expect(screen.getByText("001")).toBeInTheDocument();
   });
 
+  it("imports a typed folder path without opening the folder picker", async () => {
+    const selectFolder = vi.fn<() => Promise<string | null>>().mockResolvedValue(null);
+    const importLocalFolder = vi
+      .fn<(path: string) => Promise<LibrarySnapshot>>()
+      .mockResolvedValue(snapshot);
+
+    render(
+      <LocalFolderImportPanel
+        getLibrarySnapshot={() => Promise.resolve(snapshot)}
+        importLocalFolder={importLocalFolder}
+        listLibraryItems={() => Promise.resolve([])}
+        selectFolder={selectFolder}
+      />,
+    );
+
+    await userEvent.type(screen.getByLabelText("Folder path"), "D:\\Comics\\Example Book");
+    await userEvent.click(screen.getByRole("button", { name: "Import Folder" }));
+
+    expect(selectFolder).not.toHaveBeenCalled();
+    await waitFor(() => expect(importLocalFolder).toHaveBeenCalledWith("D:\\Comics\\Example Book"));
+  });
+
   it("loads persisted library items", async () => {
     render(
       <LocalFolderImportPanel

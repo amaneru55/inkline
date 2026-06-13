@@ -1,4 +1,4 @@
-import { Button } from "@heroui/react";
+import { Button, Input, Label, TextField } from "@heroui/react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -58,6 +58,7 @@ export function LocalFolderImportPanel({
   const [snapshot, setSnapshot] = useState<LibrarySnapshot | null>(null);
   const [selectedMangaId, setSelectedMangaId] = useState<MangaId | null>(null);
   const [items, setItems] = useState<readonly LibraryItem[]>([]);
+  const [manualPath, setManualPath] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   const isBusy = status === "selecting" || status === "importing";
@@ -87,7 +88,8 @@ export function LocalFolderImportPanel({
     setError(null);
 
     try {
-      const selectedPath = await selectFolder();
+      const trimmedPath = manualPath.trim();
+      const selectedPath = trimmedPath.length > 0 ? trimmedPath : await selectFolder();
 
       if (selectedPath === null) {
         setStatus("idle");
@@ -127,6 +129,16 @@ export function LocalFolderImportPanel({
       </div>
 
       <div className="import-actions">
+        <TextField
+          className="path-field"
+          fullWidth
+          name="folderPath"
+          onChange={setManualPath}
+          value={manualPath}
+        >
+          <Label>{t("import.pathLabel")}</Label>
+          <Input placeholder={t("import.pathPlaceholder")} variant="secondary" />
+        </TextField>
         <Button className="primary-action" isDisabled={isBusy} onPress={() => void handleImport()}>
           {isBusy ? t("import.busy") : t("import.action")}
         </Button>
