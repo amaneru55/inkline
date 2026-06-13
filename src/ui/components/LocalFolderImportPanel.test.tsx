@@ -1,6 +1,7 @@
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { MangaId } from "../../core/library";
 import type { LibrarySnapshot } from "../../core/storage";
 import "../../i18n";
 import { LocalFolderImportPanel } from "./LocalFolderImportPanel";
@@ -75,6 +76,7 @@ describe("LocalFolderImportPanel", () => {
 
     render(
       <LocalFolderImportPanel
+        getLibrarySnapshot={() => Promise.resolve(snapshot)}
         importLocalFolder={importLocalFolder}
         listLibraryItems={() => Promise.resolve([])}
         selectFolder={selectFolder}
@@ -85,11 +87,14 @@ describe("LocalFolderImportPanel", () => {
 
     await waitFor(() => expect(importLocalFolder).toHaveBeenCalledWith("D:/library/Inkline"));
     expect(screen.getByText("Imported Inkline with 1 page.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Inkline" })).toBeInTheDocument();
+    expect(screen.getByText("001")).toBeInTheDocument();
   });
 
   it("loads persisted library items", async () => {
     render(
       <LocalFolderImportPanel
+        getLibrarySnapshot={() => Promise.resolve(snapshot)}
         importLocalFolder={() => Promise.resolve(snapshot)}
         listLibraryItems={() => Promise.resolve([snapshot.libraryItem])}
         selectFolder={() => Promise.resolve(null)}
@@ -100,12 +105,35 @@ describe("LocalFolderImportPanel", () => {
     expect(screen.getByText("Updated 2026-06-13T12:00:00Z")).toBeInTheDocument();
   });
 
+  it("opens a persisted library item snapshot", async () => {
+    const getLibrarySnapshot = vi
+      .fn<(mangaId: MangaId) => Promise<LibrarySnapshot | null>>()
+      .mockResolvedValue(snapshot);
+
+    render(
+      <LocalFolderImportPanel
+        getLibrarySnapshot={getLibrarySnapshot}
+        importLocalFolder={() => Promise.resolve(snapshot)}
+        listLibraryItems={() => Promise.resolve([snapshot.libraryItem])}
+        selectFolder={() => Promise.resolve(null)}
+      />,
+    );
+
+    await userEvent.click(await screen.findByRole("button", { name: "Open" }));
+
+    expect(getLibrarySnapshot).toHaveBeenCalledWith("manga:inkline");
+    expect(await screen.findByText("Chapters")).toBeInTheDocument();
+    expect(screen.getByText("Pages")).toBeInTheDocument();
+    expect(screen.getByText("001")).toBeInTheDocument();
+  });
+
   it("does not import when folder selection is cancelled", async () => {
     const selectFolder = vi.fn<() => Promise<string | null>>().mockResolvedValue(null);
     const importLocalFolder = vi.fn<(path: string) => Promise<LibrarySnapshot>>();
 
     render(
       <LocalFolderImportPanel
+        getLibrarySnapshot={() => Promise.resolve(snapshot)}
         importLocalFolder={importLocalFolder}
         listLibraryItems={() => Promise.resolve([])}
         selectFolder={selectFolder}

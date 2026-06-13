@@ -229,6 +229,16 @@ input {
   color: var(--surface-foreground);
 }
 
+.library-preview li[data-selected="true"] {
+  border-color: color-mix(in oklch, var(--accent) 62%, var(--border));
+}
+
+.library-preview li div {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
 .library-preview strong {
   color: var(--foreground);
 }
@@ -238,6 +248,64 @@ input {
   margin: 0;
   color: var(--muted);
   font-size: 0.9rem;
+}
+
+.secondary-action {
+  border-color: var(--border);
+  color: var(--surface-foreground);
+  background: transparent;
+}
+
+.library-detail {
+  grid-column: 1 / -1;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: color-mix(in oklch, var(--surface) 72%, transparent);
+}
+
+.library-detail h3 {
+  margin: 0 0 12px;
+  color: var(--foreground);
+  font-size: 1.1rem;
+}
+
+.library-detail dl {
+  display: flex;
+  gap: 16px;
+  margin: 0 0 12px;
+}
+
+.library-detail dl div {
+  min-width: 92px;
+}
+
+.library-detail dt {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.library-detail dd {
+  margin: 0;
+  color: var(--foreground);
+  font-weight: 700;
+}
+
+.library-detail ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.library-detail li {
+  padding: 4px 8px;
+  border-radius: calc(var(--radius) * 0.75);
+  background: color-mix(in oklch, var(--accent) 12%, transparent);
+  color: var(--surface-foreground);
+  font-size: 0.86rem;
 }
 
 .eyebrow {

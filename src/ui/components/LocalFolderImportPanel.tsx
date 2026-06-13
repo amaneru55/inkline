@@ -2,7 +2,7 @@ import { Button } from "@heroui/react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { LibraryItem } from "../../core/library";
+import type { LibraryItem, MangaId } from "../../core/library";
 import type { LibrarySnapshot, LibraryStorageStore } from "../../core/storage";
 import { createTauriLibraryStorageStore } from "../../infrastructure/storage/tauriLibraryStorageStore";
 
@@ -11,8 +11,10 @@ type ImportStatus = "idle" | "selecting" | "importing" | "success" | "error";
 type SelectFolder = () => Promise<string | null>;
 type ImportLocalFolder = (path: string) => Promise<LibrarySnapshot>;
 type ListLibraryItems = () => Promise<readonly LibraryItem[]>;
+type GetLibrarySnapshot = (mangaId: MangaId) => Promise<LibrarySnapshot | null>;
 
 type LocalFolderImportPanelProps = {
+  getLibrarySnapshot?: GetLibrarySnapshot;
   importLocalFolder?: ImportLocalFolder;
   listLibraryItems?: ListLibraryItems;
   selectFolder?: SelectFolder;
@@ -36,16 +38,25 @@ const createListLibraryItems = (store: LibraryStorageStore): ListLibraryItems =>
   return () => store.listLibraryItems();
 };
 
+const createGetLibrarySnapshot = (store: LibraryStorageStore): GetLibrarySnapshot => {
+  return (mangaId: MangaId) => store.getLibrarySnapshot(mangaId);
+};
+
 const defaultStore = createTauriLibraryStorageStore();
+const defaultImportLocalFolder = createImportLocalFolder(defaultStore);
+const defaultListLibraryItems = createListLibraryItems(defaultStore);
+const defaultGetLibrarySnapshot = createGetLibrarySnapshot(defaultStore);
 
 export function LocalFolderImportPanel({
-  importLocalFolder = createImportLocalFolder(defaultStore),
-  listLibraryItems = createListLibraryItems(defaultStore),
+  getLibrarySnapshot = defaultGetLibrarySnapshot,
+  importLocalFolder = defaultImportLocalFolder,
+  listLibraryItems = defaultListLibraryItems,
   selectFolder = defaultSelectFolder,
 }: LocalFolderImportPanelProps) {
   const { t } = useTranslation();
   const [status, setStatus] = useState<ImportStatus>("idle");
   const [snapshot, setSnapshot] = useState<LibrarySnapshot | null>(null);
+  const [selectedMangaId, setSelectedMangaId] = useState<MangaId | null>(null);
   const [items, setItems] = useState<readonly LibraryItem[]>([]);
   const [error, setError] = useState<string | null>(null);
 
@@ -87,11 +98,23 @@ export function LocalFolderImportPanel({
       const importedSnapshot = await importLocalFolder(selectedPath);
 
       setSnapshot(importedSnapshot);
+      setSelectedMangaId(importedSnapshot.manga.id);
       setItems(await listLibraryItems());
       setStatus("success");
     } catch (cause) {
       setStatus("error");
       setError(cause instanceof Error ? cause.message : t("import.errorFallback"));
+    }
+  };
+
+  const handleOpenItem = async (item: LibraryItem) => {
+    setError(null);
+    setSelectedMangaId(item.mangaId);
+
+    try {
+      setSnapshot(await getLibrarySnapshot(item.mangaId));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : t("library.detailError"));
     }
   };
 
@@ -123,9 +146,18 @@ export function LocalFolderImportPanel({
         {items.length > 0 ? (
           <ul>
             {items.map((item) => (
-              <li key={item.id}>
-                <strong>{item.title}</strong>
-                <span>{t("library.itemMeta", { updatedAt: item.updatedAt })}</span>
+              <li data-selected={selectedMangaId === item.mangaId} key={item.id}>
+                <div>
+                  <strong>{item.title}</strong>
+                  <span>{t("library.itemMeta", { updatedAt: item.updatedAt })}</span>
+                </div>
+                <Button
+                  className="secondary-action"
+                  onPress={() => void handleOpenItem(item)}
+                  size="sm"
+                >
+                  {t("library.open")}
+                </Button>
               </li>
             ))}
           </ul>
@@ -133,6 +165,27 @@ export function LocalFolderImportPanel({
           <p>{t("library.empty")}</p>
         )}
       </section>
+
+      {snapshot !== null ? (
+        <section className="library-detail" aria-labelledby="local-library-detail-title">
+          <h3 id="local-library-detail-title">{snapshot.manga.title}</h3>
+          <dl>
+            <div>
+              <dt>{t("library.chapters")}</dt>
+              <dd>{snapshot.chapters.length}</dd>
+            </div>
+            <div>
+              <dt>{t("library.pages")}</dt>
+              <dd>{snapshot.pages.length}</dd>
+            </div>
+          </dl>
+          <ol>
+            {snapshot.pages.slice(0, 5).map((page) => (
+              <li key={page.id}>{page.displayName}</li>
+            ))}
+          </ol>
+        </section>
+      ) : null}
     </section>
   );
 }

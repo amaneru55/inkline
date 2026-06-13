@@ -39,6 +39,10 @@ export const resources = {
         title: "Library",
         empty: "No imported folders yet.",
         itemMeta: "Updated {{updatedAt}}",
+        open: "Open",
+        chapters: "Chapters",
+        pages: "Pages",
+        detailError: "Failed to load library item.",
       },
       language: {
         label: "语言",
@@ -102,6 +106,10 @@ export const resources = {
         title: "Library",
         empty: "No imported folders yet.",
         itemMeta: "Updated {{updatedAt}}",
+        open: "Open",
+        chapters: "Chapters",
+        pages: "Pages",
+        detailError: "Failed to load library item.",
       },
       language: {
         label: "Language",
