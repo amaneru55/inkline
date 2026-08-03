@@ -14,6 +14,7 @@ import {
 type CreatePageImageSrc = (path: string) => string;
 
 type ReaderContextValue = {
+  close?: () => void;
   createPageImageSrc: CreatePageImageSrc;
   currentPage: LibraryPage | null;
   goNext: () => void;
@@ -39,6 +40,7 @@ type ReaderRootProps = Omit<ComponentProps<"section">, "children" | "role"> & {
   createPageImageSrc: CreatePageImageSrc;
   initialProgress?: ReadingProgress | null;
   now?: () => string;
+  onClose?: () => void;
   onProgressChange?: (progress: ReadingProgress) => Promise<void> | void;
   pages: readonly LibraryPage[];
 };
@@ -69,6 +71,7 @@ function ReaderRoot({
   createPageImageSrc,
   initialProgress,
   now = () => new Date().toISOString(),
+  onClose,
   onKeyDown,
   onProgressChange,
   pages,
@@ -98,13 +101,14 @@ function ReaderRoot({
 
   const value = useMemo<ReaderContextValue>(
     () => ({
+      close: onClose,
       createPageImageSrc,
       currentPage,
       goNext: () => setState((current) => goToNextPage(current)),
       goPrevious: () => setState((current) => goToPreviousPage(current)),
       state,
     }),
-    [createPageImageSrc, currentPage, state],
+    [createPageImageSrc, currentPage, onClose, state],
   );
 
   const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
@@ -151,6 +155,22 @@ function ReaderHeader(props: ComponentProps<"div">) {
 
 function ReaderTitle(props: ComponentProps<"h3">) {
   return <h3 data-slot="reader-title" {...props} />;
+}
+
+type ReaderCloseProps = Omit<ComponentProps<typeof Button>, "onPress">;
+
+function ReaderClose({ variant = "tertiary", ...props }: ReaderCloseProps) {
+  const { close } = useReaderContext();
+
+  return (
+    <Button
+      data-slot="reader-close"
+      isDisabled={close === undefined}
+      onPress={close}
+      variant={variant}
+      {...props}
+    />
+  );
 }
 
 type ReaderCounterProps = Omit<ComponentProps<"p">, "children"> & {
@@ -247,6 +267,7 @@ function ReaderPage({ onError, unsupportedMessage, ...props }: ReaderPageProps) 
 }
 
 export const Reader = {
+  Close: ReaderClose,
   Controls: ReaderControls,
   Counter: ReaderCounter,
   Header: ReaderHeader,

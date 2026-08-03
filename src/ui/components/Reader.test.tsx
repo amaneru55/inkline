@@ -31,10 +31,12 @@ const savedProgress: ReadingProgress = {
 
 const renderReader = ({
   initialProgress = savedProgress,
+  onClose = vi.fn(),
   onProgressChange = vi.fn(),
   readerPages = pages,
 }: {
   initialProgress?: ReadingProgress | null;
+  onClose?: () => void;
   onProgressChange?: (progress: ReadingProgress) => void;
   readerPages?: readonly Page[];
 } = {}) => {
@@ -45,18 +47,22 @@ const renderReader = ({
       createPageImageSrc={(path) => `asset://localhost/${encodeURIComponent(path)}`}
       initialProgress={initialProgress}
       now={() => "2026-08-03T13:00:00Z"}
+      onClose={onClose}
       onProgressChange={onProgressChange}
       pages={readerPages}
     >
       <Reader.Header>
         <div>
+          <Reader.Close>Back to library</Reader.Close>
           <Reader.Title id="reader-title">Reader</Reader.Title>
           <Reader.Counter>{({ current, total }) => `Page ${current} / ${total}`}</Reader.Counter>
         </div>
         <Reader.Controls aria-label="Page navigation">
           <Reader.Previous>Previous</Reader.Previous>
-          <Reader.Separator />
-          <Reader.Next>Next</Reader.Next>
+          <Reader.Next>
+            <Reader.Separator />
+            Next
+          </Reader.Next>
         </Reader.Controls>
       </Reader.Header>
       <Reader.Viewport>
@@ -65,7 +71,7 @@ const renderReader = ({
     </Reader.Root>,
   );
 
-  return { ...result, onProgressChange };
+  return { ...result, onClose, onProgressChange };
 };
 
 describe("Reader compound component", () => {
@@ -83,12 +89,21 @@ describe("Reader compound component", () => {
     expect(container.querySelector('[data-slot="reader-page"]')).toBeInTheDocument();
     const separator = container.querySelector<HTMLElement>('[data-slot="button-group-separator"]');
     expect(separator).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Next" })).not.toContainElement(separator);
+    expect(screen.getByRole("button", { name: "Next" })).toContainElement(separator);
     expect(screen.getByText("Page 2 / 3")).toBeInTheDocument();
     expect(screen.getByRole("img", { name: "002" })).toHaveAttribute(
       "src",
       "asset://localhost/D%3A%2Flibrary%2FInkline%2F002.png",
     );
+  });
+
+  it("exits through the close compound slot", async () => {
+    const onClose = vi.fn();
+    renderReader({ onClose });
+
+    await userEvent.click(screen.getByRole("button", { name: "Back to library" }));
+
+    expect(onClose).toHaveBeenCalledOnce();
   });
 
   it("navigates with shared reader state and reports durable progress", async () => {

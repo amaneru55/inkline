@@ -7,6 +7,7 @@ import type { ChapterId, LibraryItem, MangaId } from "../../core/library";
 import type { ReadingProgress } from "../../core/reader";
 import type { LibrarySnapshot, LibraryStorageStore } from "../../core/storage";
 import { createTauriLibraryStorageStore } from "../../infrastructure/storage/tauriLibraryStorageStore";
+import { Library } from "./Library";
 import { Reader } from "./Reader";
 
 type ImportStatus = "idle" | "selecting" | "importing" | "success" | "error";
@@ -80,6 +81,7 @@ export function LocalFolderImportPanel({
   const [snapshot, setSnapshot] = useState<LibrarySnapshot | null>(null);
   const [selectedMangaId, setSelectedMangaId] = useState<MangaId | null>(null);
   const [items, setItems] = useState<readonly LibraryItem[]>([]);
+  const [query, setQuery] = useState("");
   const [manualPath, setManualPath] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isReaderOpen, setIsReaderOpen] = useState(false);
@@ -92,6 +94,11 @@ export function LocalFolderImportPanel({
     readerChapter === null
       ? []
       : (snapshot?.pages.filter((page) => page.chapterId === readerChapter.id) ?? []);
+  const normalizedQuery = query.trim().toLocaleLowerCase();
+  const visibleItems =
+    normalizedQuery.length === 0
+      ? items
+      : items.filter((item) => item.title.toLocaleLowerCase().includes(normalizedQuery));
 
   useEffect(() => {
     let isMounted = true;
@@ -181,29 +188,133 @@ export function LocalFolderImportPanel({
     }
   };
 
-  return (
-    <section className="import-panel" aria-labelledby="local-import-title">
-      <div>
-        <p className="eyebrow">{t("import.eyebrow")}</p>
-        <h2 id="local-import-title">{t("import.title")}</h2>
-        <p>{t("import.description")}</p>
-      </div>
+  if (isReaderOpen && readerChapter !== null) {
+    return (
+      <Reader.Root
+        aria-labelledby="local-reader-title"
+        chapterId={readerChapter.id}
+        className="reader-workspace"
+        createPageImageSrc={createPageImageSrc}
+        data-layout="immersive-reader"
+        initialProgress={readerProgress}
+        key={readerChapter.id}
+        onClose={() => setIsReaderOpen(false)}
+        onProgressChange={handleProgressChange}
+        pages={readerPages}
+      >
+        <Reader.Header className="reader-toolbar">
+          <div className="reader-heading">
+            <Reader.Close className="reader-close" size="sm">
+              {t("reader.back")}
+            </Reader.Close>
+            <div className="reader-heading-copy">
+              <Reader.Title id="local-reader-title">{snapshot?.manga.title}</Reader.Title>
+              <Reader.Counter>
+                {({ current, total }) => t("reader.pageCounter", { current, total })}
+              </Reader.Counter>
+            </div>
+          </div>
+          <span className="reader-mode-label">{t("reader.immersiveMode")}</span>
+        </Reader.Header>
+        <Reader.Viewport>
+          {readerError === null ? null : (
+            <Reader.Status aria-live="polite" className="reader-error">
+              {readerError}
+            </Reader.Status>
+          )}
+          <Reader.Page
+            className="reader-image"
+            unsupportedMessage={t("reader.unsupportedResource")}
+          />
+        </Reader.Viewport>
+        <div className="reader-footer" data-slot="reader-footer">
+          <Reader.Controls aria-label={t("reader.navigation")} className="reader-actions">
+            <Reader.Previous className="secondary-action">{t("reader.previous")}</Reader.Previous>
+            <Reader.Next className="secondary-action">
+              <Reader.Separator />
+              {t("reader.next")}
+            </Reader.Next>
+          </Reader.Controls>
+          <Reader.Counter className="reader-footer-counter">
+            {({ current, total }) => t("reader.pageCounter", { current, total })}
+          </Reader.Counter>
+        </div>
+      </Reader.Root>
+    );
+  }
 
-      <div className="import-actions">
-        <TextField
-          className="path-field"
-          fullWidth
-          name="folderPath"
-          onChange={setManualPath}
-          value={manualPath}
+  return (
+    <Library.Root aria-label={t("library.label")}>
+      <Library.Rail aria-label={t("library.navigation")}>
+        <Button
+          aria-label={t("library.title")}
+          className="library-rail-button"
+          data-active="true"
+          isIconOnly
+          size="sm"
+          variant="ghost"
         >
-          <Label>{t("import.pathLabel")}</Label>
-          <Input placeholder={t("import.pathPlaceholder")} variant="secondary" />
-        </TextField>
-        <Button className="primary-action" isDisabled={isBusy} onPress={() => void handleImport()}>
-          {isBusy ? t("import.busy") : t("import.action")}
+          <span aria-hidden="true">库</span>
         </Button>
-        <output aria-live="polite" className="import-status">
+        <Button
+          aria-label={t("library.recent")}
+          className="library-rail-button"
+          isDisabled
+          isIconOnly
+          size="sm"
+          variant="ghost"
+        >
+          <span aria-hidden="true">续</span>
+        </Button>
+        <Button
+          aria-label={t("library.tags")}
+          className="library-rail-button"
+          isDisabled
+          isIconOnly
+          size="sm"
+          variant="ghost"
+        >
+          <span aria-hidden="true">签</span>
+        </Button>
+      </Library.Rail>
+
+      <Library.Main aria-labelledby="local-library-title">
+        <Library.Toolbar>
+          <div className="library-heading">
+            <p className="eyebrow">{t("import.eyebrow")}</p>
+            <h1 id="local-library-title">{t("library.title")}</h1>
+          </div>
+          <div className="library-toolbar-actions">
+            <TextField
+              aria-label={t("library.search")}
+              className="library-search"
+              name="librarySearch"
+              onChange={setQuery}
+              value={query}
+            >
+              <Label className="sr-only">{t("library.search")}</Label>
+              <Input placeholder={t("library.searchPlaceholder")} variant="secondary" />
+            </TextField>
+            <TextField
+              className="path-field"
+              name="folderPath"
+              onChange={setManualPath}
+              value={manualPath}
+            >
+              <Label className="sr-only">{t("import.pathLabel")}</Label>
+              <Input placeholder={t("import.pathPlaceholder")} variant="secondary" />
+            </TextField>
+            <Button
+              className="primary-action"
+              isDisabled={isBusy}
+              onPress={() => void handleImport()}
+            >
+              {isBusy ? t("import.busy") : t("import.action")}
+            </Button>
+          </div>
+        </Library.Toolbar>
+
+        <output aria-live="polite" className="import-status library-status">
           {status === "success" && snapshot !== null
             ? t("import.success", {
                 count: snapshot.pages.length,
@@ -212,98 +323,83 @@ export function LocalFolderImportPanel({
             : null}
           {status === "error" ? (error ?? t("import.errorFallback")) : null}
         </output>
-      </div>
 
-      <section className="library-preview" aria-labelledby="local-library-title">
-        <h3 id="local-library-title">{t("library.title")}</h3>
-        {items.length > 0 ? (
-          <ul>
-            {items.map((item) => (
-              <li data-selected={selectedMangaId === item.mangaId} key={item.id}>
-                <div>
-                  <strong>{item.title}</strong>
-                  <span>{t("library.itemMeta", { updatedAt: item.updatedAt })}</span>
-                </div>
-                <Button
-                  className="secondary-action"
-                  onPress={() => void handleOpenItem(item)}
-                  size="sm"
-                >
-                  {t("library.open")}
-                </Button>
-              </li>
-            ))}
-          </ul>
+        <Library.Grid>
+          {visibleItems.length > 0 ? (
+            <ul>
+              {visibleItems.map((item) => (
+                <li data-selected={selectedMangaId === item.mangaId} key={item.id}>
+                  <Button
+                    aria-label={t("library.openItem", { title: item.title })}
+                    className="library-card"
+                    onPress={() => void handleOpenItem(item)}
+                    variant="ghost"
+                  >
+                    <span aria-hidden="true" className="library-card-cover">
+                      {item.title.slice(0, 1).toUpperCase()}
+                    </span>
+                    <span className="library-card-copy">
+                      <strong>{item.title}</strong>
+                      <small>{t("library.itemMeta", { updatedAt: item.updatedAt })}</small>
+                    </span>
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className="library-empty-state">
+              <span aria-hidden="true">墨</span>
+              <h2>{query.trim().length > 0 ? t("library.noResults") : t("library.emptyTitle")}</h2>
+              <p>{query.trim().length > 0 ? t("library.noResultsHint") : t("library.empty")}</p>
+            </div>
+          )}
+        </Library.Grid>
+      </Library.Main>
+
+      <Library.Inspector aria-label={t("library.contentLabel")}>
+        {snapshot !== null ? (
+          <article className="library-detail" data-slot="library-detail">
+            <div aria-hidden="true" className="library-cover-placeholder">
+              {snapshot.manga.title.slice(0, 1).toUpperCase()}
+            </div>
+            <p className="eyebrow">{t("library.localFolder")}</p>
+            <h2>{snapshot.manga.title}</h2>
+            <p className="library-ready-copy">
+              {t("library.readyToRead", { count: snapshot.pages.length })}
+            </p>
+            <dl>
+              <div>
+                <dt>{t("library.chapters")}</dt>
+                <dd>{snapshot.chapters.length}</dd>
+              </div>
+              <div>
+                <dt>{t("library.pages")}</dt>
+                <dd>{snapshot.pages.length}</dd>
+              </div>
+            </dl>
+            <section className="library-tag-preview" aria-label={t("library.tags")}>
+              {snapshot.libraryItem.tags.length > 0 ? (
+                snapshot.libraryItem.tags.map((tag) => <span key={tag}>{tag}</span>)
+              ) : (
+                <small>{t("library.noTags")}</small>
+              )}
+            </section>
+            <Button
+              className="primary-action reader-open-action"
+              fullWidth
+              isDisabled={snapshot.pages.length === 0}
+              onPress={() => void handleOpenReader()}
+            >
+              {t("reader.open")}
+            </Button>
+          </article>
         ) : (
-          <p>{t("library.empty")}</p>
+          <div className="library-inspector-empty">
+            <span aria-hidden="true">i</span>
+            <p>{t("library.emptyDescription")}</p>
+          </div>
         )}
-      </section>
-
-      {snapshot !== null ? (
-        <section className="library-detail" aria-labelledby="local-library-detail-title">
-          <h3 id="local-library-detail-title">{snapshot.manga.title}</h3>
-          <dl>
-            <div>
-              <dt>{t("library.chapters")}</dt>
-              <dd>{snapshot.chapters.length}</dd>
-            </div>
-            <div>
-              <dt>{t("library.pages")}</dt>
-              <dd>{snapshot.pages.length}</dd>
-            </div>
-          </dl>
-          <ol>
-            {snapshot.pages.slice(0, 5).map((page) => (
-              <li key={page.id}>{page.displayName}</li>
-            ))}
-          </ol>
-          <Button
-            className="primary-action reader-open-action"
-            isDisabled={snapshot.pages.length === 0}
-            onPress={() => void handleOpenReader()}
-          >
-            {t("reader.open")}
-          </Button>
-        </section>
-      ) : null}
-
-      {isReaderOpen && readerChapter !== null ? (
-        <Reader.Root
-          aria-labelledby="local-reader-title"
-          chapterId={readerChapter.id}
-          className="reader-preview"
-          createPageImageSrc={createPageImageSrc}
-          initialProgress={readerProgress}
-          key={readerChapter.id}
-          onProgressChange={handleProgressChange}
-          pages={readerPages}
-        >
-          <Reader.Header className="reader-toolbar">
-            <div>
-              <Reader.Title id="local-reader-title">{t("reader.title")}</Reader.Title>
-              <Reader.Counter>
-                {({ current, total }) => t("reader.pageCounter", { current, total })}
-              </Reader.Counter>
-            </div>
-            <Reader.Controls aria-label={t("reader.navigation")} className="reader-actions">
-              <Reader.Previous className="secondary-action">{t("reader.previous")}</Reader.Previous>
-              <Reader.Separator />
-              <Reader.Next className="secondary-action">{t("reader.next")}</Reader.Next>
-            </Reader.Controls>
-          </Reader.Header>
-          <Reader.Viewport>
-            {readerError === null ? null : (
-              <Reader.Status aria-live="polite" className="reader-error">
-                {readerError}
-              </Reader.Status>
-            )}
-            <Reader.Page
-              className="reader-image"
-              unsupportedMessage={t("reader.unsupportedResource")}
-            />
-          </Reader.Viewport>
-        </Reader.Root>
-      ) : null}
-    </section>
+      </Library.Inspector>
+    </Library.Root>
   );
 }

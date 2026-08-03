@@ -1,4 +1,4 @@
-import { Button } from "@heroui/react";
+import { Button, ButtonGroup } from "@heroui/react";
 import { useTranslation } from "react-i18next";
 import { type ThemeMode, type ThemeName, useInklineTheme } from "../theme/theme";
 
@@ -29,38 +29,42 @@ export function ThemeSwitcher() {
     <>
       <fieldset className="control-group">
         <legend className="sr-only">{t("theme.name.label")}</legend>
-        {themeNames.map((name) => (
-          <Button
-            className="control-button"
-            data-active={themeName === name}
-            key={name}
-            onPress={() => setThemeName(name)}
-            size="sm"
-          >
-            {t(themeNameLabelKeys[name])}
-          </Button>
-        ))}
+        <ButtonGroup aria-label={t("theme.name.label")} size="sm" variant="tertiary">
+          {themeNames.map((name, index) => (
+            <Button
+              className="control-button"
+              data-active={themeName === name}
+              key={name}
+              onPress={() => setThemeName(name)}
+            >
+              {index > 0 ? <ButtonGroup.Separator /> : null}
+              {t(themeNameLabelKeys[name])}
+            </Button>
+          ))}
+        </ButtonGroup>
       </fieldset>
       <fieldset className="control-group">
         <legend className="sr-only">{t("theme.mode.label")}</legend>
-        {themeModes.map((mode) => (
-          <Button
-            aria-label={
-              mode === "system"
-                ? t("theme.mode.systemWithResolved", {
-                    mode: t(themeModeLabelKeys[resolvedColorMode]),
-                  })
-                : undefined
-            }
-            className="control-button"
-            data-active={themeMode === mode}
-            key={mode}
-            onPress={() => setThemeMode(mode)}
-            size="sm"
-          >
-            {t(themeModeLabelKeys[mode])}
-          </Button>
-        ))}
+        <ButtonGroup aria-label={t("theme.mode.label")} size="sm" variant="tertiary">
+          {themeModes.map((mode, index) => (
+            <Button
+              aria-label={
+                mode === "system"
+                  ? t("theme.mode.systemWithResolved", {
+                      mode: t(themeModeLabelKeys[resolvedColorMode]),
+                    })
+                  : undefined
+              }
+              className="control-button"
+              data-active={themeMode === mode}
+              key={mode}
+              onPress={() => setThemeMode(mode)}
+            >
+              {index > 0 ? <ButtonGroup.Separator /> : null}
+              {t(themeModeLabelKeys[mode])}
+            </Button>
+          ))}
+        </ButtonGroup>
       </fieldset>
     </>
   );

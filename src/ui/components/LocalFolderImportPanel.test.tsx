@@ -1,10 +1,10 @@
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChapterId, MangaId, PageId } from "../../core/library";
 import type { ReadingProgress } from "../../core/reader";
 import type { LibrarySnapshot } from "../../core/storage";
-import "../../i18n";
+import { i18next } from "../../i18n";
 import { LocalFolderImportPanel } from "./LocalFolderImportPanel";
 
 const createdAt = "2026-06-13T12:00:00Z";
@@ -99,9 +99,32 @@ const savedProgress = {
 } as const satisfies ReadingProgress;
 
 describe("LocalFolderImportPanel", () => {
+  beforeEach(async () => {
+    await i18next.changeLanguage("en-US");
+  });
+
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
+  });
+
+  it("renders the B-layout rail, library grid, and inspector slots", async () => {
+    const { container } = render(
+      <LocalFolderImportPanel
+        createPageImageSrc={createPageImageSrc}
+        getLibrarySnapshot={() => Promise.resolve(snapshot)}
+        importLocalFolder={() => Promise.resolve(snapshot)}
+        listLibraryItems={() => Promise.resolve([])}
+        selectFolder={() => Promise.resolve(null)}
+      />,
+    );
+
+    await waitFor(() => expect(screen.getByText("No imported folders yet.")).toBeInTheDocument());
+    expect(container.querySelector('[data-slot="library-root"]')).toBeInTheDocument();
+    expect(container.querySelector('[data-slot="library-rail"]')).toBeInTheDocument();
+    expect(container.querySelector('[data-slot="library-main"]')).toBeInTheDocument();
+    expect(container.querySelector('[data-slot="library-grid"]')).toBeInTheDocument();
+    expect(container.querySelector('[data-slot="library-inspector"]')).toBeInTheDocument();
   });
 
   it("imports a selected folder and reports the result", async () => {
@@ -122,12 +145,12 @@ describe("LocalFolderImportPanel", () => {
       />,
     );
 
-    await userEvent.click(screen.getByRole("button", { name: "Import Folder" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add Folder" }));
 
     await waitFor(() => expect(importLocalFolder).toHaveBeenCalledWith("D:/library/Inkline"));
     expect(screen.getByText("Imported Inkline with 1 page.")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Inkline" })).toBeInTheDocument();
-    expect(screen.getByText("001")).toBeInTheDocument();
+    expect(screen.getByText("1 pages ready to read")).toBeInTheDocument();
   });
 
   it("imports a typed folder path without opening the folder picker", async () => {
@@ -146,8 +169,8 @@ describe("LocalFolderImportPanel", () => {
       />,
     );
 
-    await userEvent.type(screen.getByLabelText("Folder path"), "D:\\Comics\\Example Book");
-    await userEvent.click(screen.getByRole("button", { name: "Import Folder" }));
+    await userEvent.type(screen.getByLabelText("Manual folder path"), "D:\\Comics\\Example Book");
+    await userEvent.click(screen.getByRole("button", { name: "Add Folder" }));
 
     expect(selectFolder).not.toHaveBeenCalled();
     await waitFor(() => expect(importLocalFolder).toHaveBeenCalledWith("D:\\Comics\\Example Book"));
@@ -183,12 +206,12 @@ describe("LocalFolderImportPanel", () => {
       />,
     );
 
-    await userEvent.click(await screen.findByRole("button", { name: "Open" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Open Inkline" }));
 
     expect(getLibrarySnapshot).toHaveBeenCalledWith("manga:inkline");
     expect(await screen.findByText("Chapters")).toBeInTheDocument();
     expect(screen.getByText("Pages")).toBeInTheDocument();
-    expect(screen.getByText("001")).toBeInTheDocument();
+    expect(screen.getByText("1 pages ready to read")).toBeInTheDocument();
   });
 
   it("resumes persisted progress and saves navigation from the reader", async () => {
@@ -211,11 +234,12 @@ describe("LocalFolderImportPanel", () => {
       />,
     );
 
-    await userEvent.click(await screen.findByRole("button", { name: "Open" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Open Inkline" }));
     await userEvent.click(await screen.findByRole("button", { name: "Read" }));
 
     await waitFor(() => expect(getReadingProgress).toHaveBeenCalledWith("chapter:inkline:001"));
-    expect(screen.getByText("Page 2 / 3")).toBeInTheDocument();
+    expect(screen.getAllByText("Page 2 / 3")).toHaveLength(2);
+    expect(document.querySelector('[data-layout="immersive-reader"]')).toBeInTheDocument();
     expect(screen.getByRole("img", { name: "002" })).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
@@ -231,6 +255,10 @@ describe("LocalFolderImportPanel", () => {
         }),
       ),
     );
+
+    await userEvent.click(screen.getByRole("button", { name: "Back to library" }));
+    expect(screen.queryByRole("img", { name: "003" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Read" })).toBeInTheDocument();
   });
 
   it("does not import when folder selection is cancelled", async () => {
@@ -247,7 +275,7 @@ describe("LocalFolderImportPanel", () => {
       />,
     );
 
-    await userEvent.click(screen.getByRole("button", { name: "Import Folder" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add Folder" }));
 
     await waitFor(() => expect(selectFolder).toHaveBeenCalled());
     expect(importLocalFolder).not.toHaveBeenCalled();
