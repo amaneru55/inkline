@@ -74,12 +74,13 @@ The first import service is path driven. The frontend passes a selected folder p
 - writes the generated snapshot to SQLite in a transaction
 - returns the persisted snapshot as a typed DTO
 
-This layer intentionally does not include the folder picker UI, duplicate handling UI, metadata editing, archive import, or multi-chapter splitting. Those can build on the same storage boundary.
+The frontend now includes a folder picker, manual path entry, a minimal persisted-item list, and snapshot details. Duplicate handling, metadata editing, archive import, multi-chapter splitting, and full library lifecycle UI are still future work on the same storage boundary.
 
 ## Current Commands
 
 - `storage_init_database`
 - `storage_import_local_folder`
+- `storage_list_library_items`
 - `storage_upsert_library_snapshot`
 - `storage_get_library_snapshot`
 - `storage_upsert_reading_progress`

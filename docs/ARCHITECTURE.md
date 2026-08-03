@@ -453,7 +453,9 @@ User creates AI job
 
 ## 当前阶段建议
 
-当前仓库仍处在 Tauri + React 初始阶段，建议短期不要急着接在线源和 AI 模型。先把本地漫画阅读打穿，因为它会自然逼出最重要的底层抽象：
+当前仓库已经完成第一版领域模型、SQLite schema 和本地图片文件夹持久化导入，正在打通“导入、书架、阅读、进度恢复”的桌面闭环。具体状态与验收顺序以 [ROADMAP.md](ROADMAP.md) 为准。
+
+短期仍不接在线源和 AI 模型。先让下列抽象在真实的本地阅读链路中稳定下来：
 
 - `PageProvider`
 - `LibraryItem`
@@ -462,4 +464,4 @@ User creates AI job
 - `Task`
 - `CacheEntry`
 
-这些抽象稳定后，在线源、网盘和 AI 都可以挂到同一套阅读和资料库体验上。
+其中 `LibraryItem`、`Chapter` 和 `ReadingProgress` 已有第一版模型，`PageProvider`、`Task` 和 `CacheEntry` 仍需通过压缩包、按需读取和后台任务实现来验证。这些抽象稳定后，在线源、网盘和 AI 才能复用同一套阅读和资料库体验。

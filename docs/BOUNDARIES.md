@@ -106,7 +106,7 @@ User chooses path in UI
   -> Frontend refreshes query data and opens the reader
 ```
 
-The current TypeScript folder import plan is useful for preview and tests. The authoritative persisted import should be performed by Rust once SQLite exists.
+The currently implemented flow is shorter: after path selection, Rust scans and sorts the folder, creates the snapshot, and persists it to SQLite in one command; the frontend validates the returned snapshot and refreshes the library. It does not yet expose candidates for a separate preview-and-confirm step. The TypeScript folder import plan remains a pure helper for semantics and tests, while Rust is already authoritative for persisted imports.
 
 ## Reader Flow Boundary
 
@@ -123,6 +123,8 @@ Frontend requests chapter open
 ```
 
 The frontend owns immediate navigation responsiveness. Rust owns durable progress, resource resolution, and cache lifecycle.
+
+The current worktree has a minimal local-file image preview with previous/next controls. It is still a prototype: it does not yet use the shared reader state or persist progress, and local asset permissions still need cross-platform and packaged-app verification.
 
 ## Storage Boundary
 
