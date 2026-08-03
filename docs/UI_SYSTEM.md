@@ -37,6 +37,34 @@ Inkline 的 UI 系统必须支持高性能阅读体验、主题自定义和跨�
 - 当用户选择 `system` 时，把 Tauri theme 设回系统跟随状态。
 - 如果未来改成自定义标题栏，标题栏必须使用同一套 `themeFullName` token。
 
+## 应用布局与工具栏
+
+Inkline 不使用持久的全局页面 header 或默认 toolbar。原生标题栏只承担窗口职责；产品内容区域采用以下结构：
+
+- 左侧 app bar 顶部显示品牌标识，并承载资料库、最近阅读、标签、书签、任务和设置等页面导航。
+- 设置是独立页面，不把语言、主题、自动化或缓存开关长期铺在全局 header、app bar 底部或每个页面中。
+- 资料库页面可以提供自己的上下文工具栏，例如搜索、筛选、视图切换和导入。
+- 页面管理界面可以提供排序、重置自动顺序和批量操作工具栏。
+- 阅读器使用独立 overlay 工具栏并支持自动隐藏；阅读画布不为全局品牌 header 保留空间。
+- 没有实际操作的页面不渲染空 toolbar。
+
+品牌、导航、页面标题和上下文操作必须各自只有一个明确位置，避免同一窗口同时出现重复 logo、标题或设置入口。
+
+## 图标系统
+
+图标实现参考 `D:/dev/nova/apps/market-admin`：
+
+- 图标数据使用本地 `@iconify-json/*` JSON 包，不在运行时请求网络图标服务。
+- Vite 使用 `unplugin-icons` 生成 React SVG 组件。
+- `unplugin-auto-import` 配合 `IconsResolver` 自动导入 `Icon<Collection><Name>` 组件。
+- 构建产物只包含源码实际引用的图标，不打包整套图标集。
+- 第一阶段只使用一套 Solar 图标，除非缺少关键语义图标，否则不混用其他图标集。
+- 禁止使用汉字、emoji 或随意的文本字符冒充导航和操作图标；品牌字标不受此限制。
+- 图标尺寸和线宽由统一 class/token 控制，不在各页面散落任意尺寸。
+- 纯图标按钮必须提供本地化可访问名称；装饰图标应隐藏于辅助技术。
+
+新增图标依赖前仍需确认最新稳定版本、许可证、Vite/React 兼容性及构建后的实际增量。
+
 ## 组件模式
 
 UI 组件优先采用 compound slot components：
@@ -45,6 +73,7 @@ UI 组件优先采用 compound slot components：
 - `Trigger`、`Content`、`Toolbar`、`Item`、`Viewport` 等 slot 提供组合能力。
 - 默认视觉组件消费 headless 层提供的 props。
 - HeroUI 组件只出现在默认 UI 实现层，不进入 `core`。
+- `Library`、`Reader`、`Settings`、`PageOrganizer` 等产品组件应暴露稳定 slots；app shell 不通过一个默认 header 强行包裹所有页面。
 
 ## Motion
 

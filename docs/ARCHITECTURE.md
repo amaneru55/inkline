@@ -76,15 +76,23 @@ React 前端只处理用户体验和轻量状态，不直接读写本地文件�
 
 核心实体：
 
-- `Manga`：一本漫画的逻辑条目，可以来自本地、在线源或网盘。
-- `Chapter`：章节或卷，包含页面集合和来源信息。
-- `Page`：单页图像，可能是本地文件、压缩包内条目、远程 URL 或缓存文件。
+- `Series`：一部漫画作品，是资料库中面向用户的最高层内容实体；同一作品的多卷、章节和版本归入同一个 Series。
+- `Book`：作品中的逻辑阅读单元，可表示卷、话、单行本、合订本或番外，并拥有独立显示编号与排序编号。
+- `Release`：同一个 Book 的具体版本，例如原文、翻译、修订、不同翻译组、合页版、单页版或不同画质。
+- `Asset`：Release 对应的实际文件资源，例如图片文件夹、ZIP/CBZ 或未来的远程对象；完全相同的文件是重复 Asset，不是新 Release。
+- `Page`：Asset 中不可变的原始页面引用，可能是本地文件、压缩包 entry、远程 URL 或生成结果。
+- `PageView`：Reader 对 Page 进行拆页、合页、裁边、旋转或其他非破坏性变换后得到的阅读视图，不改写原始 Asset。
 - `Source`：内容来源，包括 local、online、cloud、generated。
 - `LibraryItem`：资料库中的条目，保存用户侧元数据和管理状态。
-- `ReadingProgress`：当前章节、页码、滚动位置、阅读时间和设备信息。
-- `Annotation`：书签、标注、截图引用和页内笔记。
+- `ReadingProgress`：当前 Series、Book、Release、PageView 位置、滚动位置、阅读时间和设备信息；既保留精确版本进度，也提供作品级“继续阅读”。
+- `Bookmark`：指向精确 Release/Page 的书签，可包含页内位置、标题、备注和缩略图，并保留跨版本近似映射信息。
+- `Annotation`：页内标注、截图引用和笔记；书签作为更基础的独立实体管理。
+- `MetadataCandidate`：从文件名、目录结构、嵌入信息或其他来源提取的候选字段，记录来源、置信度和原始文本。
+- `AutomationDecision`：自动分组、版本识别、页面排序和 PageView 推断的可解释结果；用户修正后必须锁定，不得被重扫覆盖。
 - `Task`：导入、下载、索引、OCR、翻译、嵌字等可恢复任务。
 - `AiResult`：OCR 文本、翻译文本、文字区域、置信度、嵌字图和版本。
+
+当前代码中的 `Manga` 与 `Chapter` 是第一版过渡模型。迁移时分别映射到 `Series` 与 `Book`，不得直接删除已有资料库和阅读进度。
 
 ## 模块边界
 
@@ -95,9 +103,12 @@ React 前端只处理用户体验和轻量状态，不直接读写本地文件�
 职责：
 
 - 管理书架条目和扫描目录。
-- 维护标题、作者、标签、状态、评分和封面。
+- 维护 Series、Book、Release、Asset 的身份与关联。
+- 维护标题、作者、语言、翻译组、标签、状态、评分和封面。
 - 建立可搜索索引。
-- 合并来自不同来源的同名或同系列条目。
+- 基于标准化名称、卷/话编号、目录结构、文件哈希和页面特征自动分组同一作品与不同 Release。
+- 精确重复文件只关联或提示，不自动删除用户源文件。
+- 保存字段来源、置信度和用户锁定状态；用户值永远优先于自动候选。
 - 记录阅读进度、最近阅读和收藏。
 
 不应承担：
@@ -112,15 +123,17 @@ React 前端只处理用户体验和轻量状态，不直接读写本地文件�
 
 职责：
 
-- 获取章节页列表。
-- 根据阅读模式计算页序和双页组合。
+- 获取 Book/Release 的稳定页面清单。
+- 根据阅读方向和模式生成 PageView，包括自动分页、合页、裁边与旋转。
 - 管理页面预加载、缓存命中和释放策略。
 - 保存阅读进度。
 - 提供适宽、适高、裁边、旋转和图像增强参数。
+- 创建、删除和跳转书签；切换 Release 时尝试映射阅读位置和书签，但无法可靠匹配时保留原版本锚点。
 
 关键原则：
 
 - Reader 只消费 `PageProvider`，不直接关心页面来自 zip、文件夹、HTTP 还是 WebDAV。
+- PageView 变换默认非破坏性；不得为了分页或合页改写原图片或压缩包。
 - 页面图像应通过可缓存的资源句柄或临时 URL 交给前端。
 - 长条漫画和传统分页漫画应共享页面模型，但布局算法独立。
 
@@ -138,14 +151,17 @@ React 前端只处理用户体验和轻量状态，不直接读写本地文件�
 
 输出：
 
-- `Manga`
-- `Chapter`
+- `Series`
+- `Book`
+- `Release`
+- `Asset`
 - `Page`
 - 封面候选
 - 元数据候选
+- 自动分组与版本选择决策
 - 导入诊断信息
 
-导入流程应作为后台任务运行，支持取消和恢复。
+导入流程应作为后台任务运行，支持取消和恢复。安全且可逆的自动化默认启用：高置信度结果直接采用，低置信度结果保守地保持独立并进入非阻塞审查列表。用户不需要先确认才能阅读。
 
 ### Source Module
 
@@ -154,9 +170,10 @@ React 前端只处理用户体验和轻量状态，不直接读写本地文件�
 建议接口能力：
 
 - `search(query, filters)`
-- `getManga(id)`
-- `listChapters(mangaId)`
-- `listPages(chapterId)`
+- `getSeries(id)`
+- `listBooks(seriesId)`
+- `listReleases(bookId)`
+- `listPages(releaseId)`
 - `getPage(pageId)`
 - `login(credentials)`
 - `refreshSession()`
@@ -362,12 +379,15 @@ iOS 侧重点是阅读、同步、导入和受限后台能力。
 ```text
 User selects path
   -> Import Module scans files
-  -> Archive/File Provider extracts page metadata
-  -> Library Module creates manga/chapter/page records
+  -> Archive/File Provider extracts page metadata and stable asset identity
+  -> Name parser produces metadata candidates
+  -> Library Module groups Series / Book / Release and detects duplicates
+  -> Page ordering creates an automatic manifest
   -> Cover cache generated
-  -> Reader opens chapter
+  -> Reader opens the preferred Release
   -> PageProvider decodes current and nearby pages
-  -> UI renders pages
+  -> PageView pipeline splits / joins / crops pages non-destructively
+  -> UI renders the PageView
   -> ReadingProgress persisted
 ```
 
@@ -441,15 +461,13 @@ User creates AI job
 
 ## 推荐落地顺序
 
-1. 定义领域模型和 SQLite schema 草案。
-2. 实现本地文件夹和 zip/cbz 的 `PageProvider`。
-3. 实现基础资料库导入、书架和阅读进度。
-4. 实现阅读器核心：分页、缩放、预加载、双页和长条模式。
-5. 抽象 `SourceAdapter` 和 `CloudAdapter`，先接入一个最小可用适配器验证设计。
-6. 实现后台任务系统，用于导入、下载和索引。
-7. 实现 AI 流水线的任务模型和结果模型，先用可替换的 mock adapter 跑通闭环。
-8. 再接入真实 OCR、翻译和嵌字能力。
-9. 补齐同步、插件权限、安全存储和多平台差异处理。
+1. 把第一版 Manga/Chapter 模型迁移为 Series/Book/Release/Asset/Page 层级，并保留旧数据兼容。
+2. 实现名称解析、智能分组、版本识别、字段来源/锁定和自动化策略。
+3. 稳定自动/人工页面顺序，再实现本地文件夹与 ZIP/CBZ 的统一 `PageProvider`。
+4. 实现密码预检、按需解压、临时目录清理与资源诊断。
+5. 实现 PageView：自动分页、合页、裁边和阅读方向；随后加入书签和版本间位置映射。
+6. 完成标签、搜索、智能筛选、文件监视、重复检测和备份恢复。
+7. 再产品化 Reader 与资料库 UI，然后抽象远程 Source/Cloud adapter 和 AI 任务系统。
 
 ## 当前阶段建议
 
@@ -457,11 +475,16 @@ User creates AI job
 
 短期仍不接在线源和 AI 模型。先让下列抽象在真实的本地阅读链路中稳定下来：
 
+- `Series`
+- `Book`
+- `Release`
+- `Asset`
 - `PageProvider`
-- `LibraryItem`
-- `Chapter`
+- `PageView`
+- `Bookmark`
 - `ReadingProgress`
+- `AutomationDecision`
 - `Task`
 - `CacheEntry`
 
-其中 `LibraryItem`、`Chapter` 和 `ReadingProgress` 已有第一版模型，`PageProvider`、`Task` 和 `CacheEntry` 仍需通过压缩包、按需读取和后台任务实现来验证。这些抽象稳定后，在线源、网盘和 AI 才能复用同一套阅读和资料库体验。
+当前 `Manga`、`Chapter`、`LibraryItem` 和 `ReadingProgress` 是可运行的第一版模型。新层级必须通过增量迁移演进；`PageProvider`、`PageView`、`AutomationDecision`、`Task` 和 `CacheEntry` 仍需由压缩包、智能导入、非破坏性分页/合页及后台任务验证。这些抽象稳定后，在线源、网盘和 AI 才能复用同一套阅读和资料库体验。

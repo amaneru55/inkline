@@ -14,7 +14,7 @@ They are intentionally pure:
 - no filesystem or database access
 - no credentials
 
-They define shared product semantics such as `Manga`, `Chapter`, `Page`, folder import plans, reader page navigation, preload windows, and reading progress snapshots. They are not the final storage or import backend.
+They currently define first-version semantics such as `Manga`, `Chapter`, `Page`, folder import plans, reader page navigation, preload windows, and reading progress snapshots. The target shared semantics are `Series`, `Book`, `Release`, `Asset`, `Page`, `PageView`, bookmarks, automation decisions, and progress. Existing names remain compatibility DTOs until an incremental migration is complete; they are not the final storage or import backend.
 
 ## Frontend Responsibilities
 
@@ -50,13 +50,19 @@ The frontend core models are allowed to mirror backend DTOs when the shape is pa
 
 Examples:
 
-- `Manga`
-- `Chapter`
+- `Series`
+- `Book`
+- `Release`
+- `Asset`
 - `Page`
+- `PageView`
 - `LibraryItem`
 - `ReadingProgress`
+- `Bookmark`
+- `MetadataCandidate`
+- `AutomationDecision`
 - `ReaderPreferences`
-- `FolderImportPlan`
+- import plans and diagnostics
 
 The shared shape should remain stable, serializable, and versionable. Backend persistence models may differ from frontend DTOs when needed for indexes, migrations, or performance.
 
@@ -100,26 +106,27 @@ User chooses path in UI
   -> Rust scans the directory and filters permissions
   -> Rust returns candidate file DTOs
   -> Frontend validates DTOs at the boundary
-  -> Frontend can preview the import plan
-  -> User confirms
-  -> Rust writes library records, pages, cache metadata, and tasks to SQLite
+  -> Rust/core parses metadata and computes Series / Book / Release grouping decisions
+  -> High-confidence safe decisions are applied automatically
+  -> Low-confidence items remain separate and appear in a non-blocking review queue
+  -> Rust writes library records, pages, automation decisions, cache metadata, and tasks to SQLite
   -> Frontend refreshes query data and opens the reader
 ```
 
-The currently implemented flow is shorter: after path selection, Rust scans and sorts the folder, creates the snapshot, and persists it to SQLite in one command; the frontend validates the returned snapshot and refreshes the library. It does not yet expose candidates for a separate preview-and-confirm step. The TypeScript folder import plan remains a pure helper for semantics and tests, while Rust is already authoritative for persisted imports.
+The currently implemented flow is shorter: after path selection, Rust scans and sorts the folder, creates the v1 Manga/Chapter snapshot, and persists it to SQLite in one command; the frontend validates the returned snapshot and refreshes the library. It does not yet expose candidates, confidence, grouping decisions, or user locks. The TypeScript folder import plan remains a pure helper for semantics and tests, while Rust is already authoritative for persisted imports.
 
 ## Reader Flow Boundary
 
 The target reader flow is:
 
 ```text
-Frontend requests chapter open
+Frontend requests Release open
   -> Rust resolves page records and page resource handles
-  -> Frontend validates chapter/page DTOs
-  -> Frontend reader state manages navigation and preload intent
+  -> Frontend validates Release/Page/PageView DTOs
+  -> Frontend reader state manages navigation, PageView preferences, and preload intent
   -> Rust resolves actual page bytes or safe URLs on demand
   -> Frontend renders images and reports progress
-  -> Rust persists reading progress
+  -> Rust persists exact Release progress and Series/Book continuation progress
 ```
 
 The frontend owns immediate navigation responsiveness. Rust owns durable progress, resource resolution, and cache lifecycle.
@@ -132,6 +139,6 @@ Local library storage is owned by Rust. The SQLite database lives under the Taur
 
 Frontend TypeScript may call storage through typed infrastructure adapters only. It validates Tauri command responses with Zod schemas in `src/core/storage`, then passes parsed DTOs into app state or future query caches. It must not construct SQL, open SQLite files, or use `localStorage` for library data.
 
-Rust owns schema initialization, migrations, transactions, indexes, SQLite pragmas, and durable writes for sources, manga, chapters, pages, library items, and reading progress. The first schema uses `PRAGMA user_version = 1`; future migrations should move monotonically from the current version and keep migration steps idempotent.
+Rust owns schema initialization, migrations, transactions, indexes, SQLite pragmas, and durable writes. The first schema stores sources, manga, chapters, pages, library items, and reading progress with `PRAGMA user_version = 1`. Future migrations introduce Series/Book/Release/Asset, PageView overrides, bookmarks, tags, automation decisions, field provenance and locks while preserving v1 data; migrations move monotonically and keep steps idempotent.
 
 Local folder import is also owned by Rust once a folder path is selected. Rust scans, filters, sorts, creates persistence DTOs, and writes the snapshot to SQLite. The frontend may initiate the command and validate the returned snapshot, but it should not perform the authoritative persisted import.

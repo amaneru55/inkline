@@ -45,10 +45,35 @@ Future migrations should:
 - update `user_version` only after the step succeeds
 - avoid destructive rewrites unless an explicit backup/restore path exists
 
-The next schema migration must make two existing product concepts queryable and durable:
+The next migrations must evolve the current v1 model without losing existing data:
 
-- normalized manga tags and their many-to-many assignment, while keeping migration compatibility with the current `tags_json` field
-- explicit page order metadata so a user-defined drag order can be distinguished from the default natural order
+- map `manga` to `series` and `chapter` to `book`
+- add `release` and `asset` so different languages, translations, layouts, revisions, and physical files are not collapsed into one row
+- add metadata candidates, field provenance, confidence, and user locks
+- add explicit page order metadata so a user-defined drag order can be distinguished from the default natural order
+- add normalized tags, bookmarks, automation settings, duplicate fingerprints, and PageView overrides
+
+This does not need to be one large migration. Each migration must keep the application able to open an existing v1 library, verify row counts and references, and roll back or restore from backup if validation fails.
+
+## Target Content Hierarchy
+
+Durable content follows this ownership chain:
+
+```text
+series
+  -> book
+    -> release
+      -> asset
+        -> page
+```
+
+- A `series` is the user-visible work.
+- A `book` is a logical volume, chapter, issue, omnibus, or extra with both display and sort numbers.
+- A `release` describes a specific language, translation group, revision, source layout, and quality variant of the same book.
+- An `asset` is the actual folder, archive, or remote object. Exact duplicate assets are identified by content hash and are not modeled as distinct releases by default.
+- A `page` references immutable source content. Durable records never point at an archive session's temporary extracted path.
+
+`PageView` is usually computed rather than stored as a copied image. Durable PageView data stores only transformation decisions and user overrides such as split position, page order, pairing, crop, rotation, and the algorithm version used.
 
 ## Runtime Boundary
 
@@ -110,11 +135,30 @@ The default is delayed close-document cleanup so reopening is fast without allow
 
 Tags belong to library metadata rather than source metadata. Tag values are trimmed, normalized for lookup, deduplicated case-insensitively, and retain one display form. The storage API will expose tag assignment plus tag-aware library queries; the frontend must not filter a large library by loading every row and parsing `tags_json`.
 
+Tags remain user organization metadata. Automatically detected language, author, translator, release group, layout, and status are structured fields and must not be silently converted into user tags.
+
 ## Import Metadata Candidates
 
-Folder names and archive file names pass through the same deterministic local parser before import. The parser may emit title, author, volume/chapter, language and edition candidates together with confidence and the original unmodified name. Parsing is advisory: an unrecognized name still imports, low-confidence fields remain editable, and no network lookup is required.
+Folder names and archive file names pass through the same deterministic local parser before import. The parser may emit series title, author, book number/type, language, translation group, release layout and edition candidates together with confidence and the original unmodified name. Parsing is advisory: an unrecognized name still imports and no network lookup is required.
 
-The import confirmation stores the accepted values separately from the raw source name and parser candidates. Later rescans may refresh candidates but must not overwrite fields the user has edited explicitly.
+Safe automation is enabled by default. High-confidence candidates can create or join Series/Book/Release automatically. Low-confidence candidates remain separate and appear in a non-blocking review queue; import and reading do not wait for confirmation. Accepted automatic values, candidate values, user edits, source, confidence, and lock state are stored separately. Later rescans may refresh candidates but must not overwrite locked user values.
+
+## Automation Settings and Decisions
+
+Automatic grouping, release selection, metadata extraction, page ordering, wide-page splitting, facing-page joining, cover generation, file watching, and cache cleanup have explicit policy records. Policies support global defaults plus later library/series overrides.
+
+Every automatic decision must be explainable and reversible. Store the rule or algorithm version, inputs/fingerprints, confidence, result, timestamp, and whether the user overrode it. User corrections take precedence until explicitly unlocked.
+
+Safety invariants are not optional settings: passwords are never logged or stored in plain text, temporary storage always has a hard size boundary and eventual cleanup, and source files are never modified or deleted by grouping, duplicate detection, or PageView generation.
+
+## Bookmarks and Progress
+
+Reading progress is stored at two levels:
+
+- exact progress for a Release and its Page/PageView position
+- a Series/Book continuation pointer that chooses the user's preferred or most recently used Release
+
+A bookmark stores the exact Series, Book, Release and Page anchor plus optional PageView position, title, note, thumbnail reference, and creation time. A cross-release mapping is an additional best-effort link; failure to map must never destroy or move the original bookmark.
 
 ## Current Commands
 

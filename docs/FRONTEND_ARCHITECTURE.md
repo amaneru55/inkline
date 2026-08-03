@@ -22,6 +22,7 @@
 - Biome 用于格式化和 lint。
 - Vitest 用于单元测试、组件测试和 hooks 测试。
 - Storybook 用于 UI 组件文档、交互验证和视觉状态覆盖。
+- `@iconify-json/solar` 提供本地图标 JSON；`unplugin-icons` 与 `unplugin-auto-import` 负责按实际使用生成和自动导入 React SVG 组件。
 - 原生 `fetch`，不使用 Axios。
 
 ## 分层结构
@@ -98,6 +99,32 @@ src/
 - 路由、布局、页面、命令入口、全局 provider 组装放在这里。
 - 页面不应沉积复杂业务逻辑，复杂逻辑应下沉到 `core` 或 `react`。
 - 页面可以组合多个 UI 组件，但不能成为单文件大杂烩。
+- app shell 只提供页面占位和 app bar 导航，不渲染默认全局 header/toolbar。
+- 设置拥有独立 route/page；主题、语言、自动化、缓存、密码、快捷键和隐私选项在设置页组织，不常驻其他页面。
+
+## 图标构建约定
+
+图标采用编译期按需方案：
+
+```ts
+AutoImport({
+  resolvers: [IconsResolver({ prefix: "Icon", extension: "jsx" })],
+});
+
+Icons({
+  compiler: "jsx",
+  jsx: "react",
+});
+```
+
+业务代码直接使用诸如 `<IconSolarLibraryLinear />` 的组件名，由 resolver 自动生成 import。自动生成的类型声明必须纳入 TypeScript include 并提交，保证 `tsc` 在 Vite 启动前也能通过。
+
+约束：
+
+- 只安装实际采用的 `@iconify-json` 集合，默认仅 Solar。
+- 不使用运行时字符串图标加载器，避免网络依赖和整库打包。
+- 构建检查需要确认未因图标方案引入整套 JSON 到客户端 chunk。
+- 图标不能替代按钮的可访问名称或文本语义。
 
 ## 数据访问
 
