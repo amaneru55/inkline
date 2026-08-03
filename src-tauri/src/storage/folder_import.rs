@@ -27,6 +27,7 @@ pub fn storage_import_local_folder<R: Runtime>(
     let mut connection = database::open_database(&database_path)?;
 
     database::upsert_library_snapshot(&mut connection, &snapshot)?;
+    super::allow_local_page_assets(&app, &snapshot)?;
 
     Ok(snapshot)
 }

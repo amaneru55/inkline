@@ -119,6 +119,7 @@ pub fn storage_upsert_library_snapshot<R: Runtime>(
     let path = database_path(&app)?;
     let mut connection = open_database(&path)?;
     upsert_library_snapshot(&mut connection, &snapshot)?;
+    super::allow_local_page_assets(&app, &snapshot)?;
     Ok(snapshot)
 }
 
@@ -129,7 +130,13 @@ pub fn storage_get_library_snapshot<R: Runtime>(
 ) -> Result<Option<LibrarySnapshot>, String> {
     let path = database_path(&app)?;
     let connection = open_database(&path)?;
-    get_library_snapshot(&connection, &manga_id)
+    let snapshot = get_library_snapshot(&connection, &manga_id)?;
+
+    if let Some(snapshot) = &snapshot {
+        super::allow_local_page_assets(&app, snapshot)?;
+    }
+
+    Ok(snapshot)
 }
 
 #[tauri::command]

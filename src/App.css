@@ -348,6 +348,11 @@ input {
   gap: 8px;
 }
 
+[data-slot="reader-viewport"] {
+  display: grid;
+  gap: 14px;
+}
+
 .reader-image {
   width: min(100%, 760px);
   max-height: 72vh;
@@ -357,7 +362,8 @@ input {
   background: color-mix(in oklch, var(--reader-background) 70%, black);
 }
 
-.reader-error {
+.reader-error,
+[data-slot="reader-fallback"] {
   margin: 0;
   color: var(--accent-foreground);
 }

@@ -51,8 +51,10 @@ export const resources = {
         open: "Read",
         previous: "Previous",
         next: "Next",
+        navigation: "Page navigation",
         pageCounter: "Page {{current}} / {{total}}",
         empty: "This item has no pages.",
+        progressError: "Failed to load or save reading progress.",
         unsupportedResource: "This page cannot be previewed yet.",
       },
       language: {
@@ -129,8 +131,10 @@ export const resources = {
         open: "Read",
         previous: "Previous",
         next: "Next",
+        navigation: "Page navigation",
         pageCounter: "Page {{current}} / {{total}}",
         empty: "This item has no pages.",
+        progressError: "Failed to load or save reading progress.",
         unsupportedResource: "This page cannot be previewed yet.",
       },
       language: {

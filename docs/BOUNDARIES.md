@@ -124,7 +124,7 @@ Frontend requests chapter open
 
 The frontend owns immediate navigation responsiveness. Rust owns durable progress, resource resolution, and cache lifecycle.
 
-The current worktree has a minimal local-file image preview with previous/next controls. It is still a prototype: it does not yet use the shared reader state or persist progress, and local asset permissions still need cross-platform and packaged-app verification.
+The current reader uses a slot-based compound component backed by the shared `core/reader` state. It restores persisted chapter progress, writes progress after button or keyboard navigation, and renders local pages through `convertFileSrc`. Rust dynamically adds only file resources from the returned library snapshot to the asset protocol scope. Cross-platform paths and packaged-app behavior still require explicit verification.
 
 ## Storage Boundary
 

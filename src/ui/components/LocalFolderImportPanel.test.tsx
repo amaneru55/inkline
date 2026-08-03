@@ -1,7 +1,8 @@
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { MangaId } from "../../core/library";
+import type { ChapterId, MangaId, PageId } from "../../core/library";
+import type { ReadingProgress } from "../../core/reader";
 import type { LibrarySnapshot } from "../../core/storage";
 import "../../i18n";
 import { LocalFolderImportPanel } from "./LocalFolderImportPanel";
@@ -60,6 +61,42 @@ const snapshot = {
     updatedAt: createdAt,
   },
 } as const satisfies LibrarySnapshot;
+
+const resumableSnapshot = {
+  ...snapshot,
+  pages: [
+    snapshot.pages[0],
+    {
+      ...snapshot.pages[0],
+      id: "page:inkline:0002" as PageId,
+      index: 1,
+      resource: {
+        kind: "file" as const,
+        path: "D:/library/Inkline/002.png",
+      },
+      displayName: "002",
+    },
+    {
+      ...snapshot.pages[0],
+      id: "page:inkline:0003" as PageId,
+      index: 2,
+      resource: {
+        kind: "file" as const,
+        path: "D:/library/Inkline/003.png",
+      },
+      displayName: "003",
+    },
+  ],
+} as const satisfies LibrarySnapshot;
+
+const savedProgress = {
+  chapterId: "chapter:inkline:001" as ChapterId,
+  pageId: "page:inkline:0002" as PageId,
+  pageIndex: 1,
+  pageCount: 3,
+  completed: false,
+  updatedAt: "2026-08-03T12:00:00Z",
+} as const satisfies ReadingProgress;
 
 describe("LocalFolderImportPanel", () => {
   afterEach(() => {
@@ -152,6 +189,48 @@ describe("LocalFolderImportPanel", () => {
     expect(await screen.findByText("Chapters")).toBeInTheDocument();
     expect(screen.getByText("Pages")).toBeInTheDocument();
     expect(screen.getByText("001")).toBeInTheDocument();
+  });
+
+  it("resumes persisted progress and saves navigation from the reader", async () => {
+    const getReadingProgress = vi
+      .fn<(chapterId: ChapterId) => Promise<ReadingProgress | null>>()
+      .mockResolvedValue(savedProgress);
+    const saveReadingProgress = vi
+      .fn<(progress: ReadingProgress) => Promise<ReadingProgress>>()
+      .mockImplementation((progress) => Promise.resolve(progress));
+
+    render(
+      <LocalFolderImportPanel
+        createPageImageSrc={createPageImageSrc}
+        getLibrarySnapshot={() => Promise.resolve(resumableSnapshot)}
+        getReadingProgress={getReadingProgress}
+        importLocalFolder={() => Promise.resolve(resumableSnapshot)}
+        listLibraryItems={() => Promise.resolve([resumableSnapshot.libraryItem])}
+        saveReadingProgress={saveReadingProgress}
+        selectFolder={() => Promise.resolve(null)}
+      />,
+    );
+
+    await userEvent.click(await screen.findByRole("button", { name: "Open" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Read" }));
+
+    await waitFor(() => expect(getReadingProgress).toHaveBeenCalledWith("chapter:inkline:001"));
+    expect(screen.getByText("Page 2 / 3")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "002" })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+
+    await waitFor(() =>
+      expect(saveReadingProgress).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          chapterId: "chapter:inkline:001",
+          pageId: "page:inkline:0003",
+          pageIndex: 2,
+          pageCount: 3,
+          completed: true,
+        }),
+      ),
+    );
   });
 
   it("does not import when folder selection is cancelled", async () => {

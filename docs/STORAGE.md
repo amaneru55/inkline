@@ -76,6 +76,8 @@ The first import service is path driven. The frontend passes a selected folder p
 
 The frontend now includes a folder picker, manual path entry, a minimal persisted-item list, and snapshot details. Duplicate handling, metadata editing, archive import, multi-chapter splitting, and full library lifecycle UI are still future work on the same storage boundary.
 
+When an import or snapshot read returns local file pages, Rust adds those exact files to Tauri's asset protocol scope before the frontend renders them. This also restores access after an app restart and avoids a global filesystem wildcard. The reader loads and saves `reading_progress` through the typed storage adapter.
+
 ## Current Commands
 
 - `storage_init_database`

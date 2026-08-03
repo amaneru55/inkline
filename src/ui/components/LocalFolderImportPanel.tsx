@@ -1,11 +1,13 @@
 import { Button, Input, Label, TextField } from "@heroui/react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { LibraryItem, MangaId, Page } from "../../core/library";
+import type { ChapterId, LibraryItem, MangaId } from "../../core/library";
+import type { ReadingProgress } from "../../core/reader";
 import type { LibrarySnapshot, LibraryStorageStore } from "../../core/storage";
 import { createTauriLibraryStorageStore } from "../../infrastructure/storage/tauriLibraryStorageStore";
+import { Reader } from "./Reader";
 
 type ImportStatus = "idle" | "selecting" | "importing" | "success" | "error";
 
@@ -13,13 +15,17 @@ type SelectFolder = () => Promise<string | null>;
 type ImportLocalFolder = (path: string) => Promise<LibrarySnapshot>;
 type ListLibraryItems = () => Promise<readonly LibraryItem[]>;
 type GetLibrarySnapshot = (mangaId: MangaId) => Promise<LibrarySnapshot | null>;
+type GetReadingProgress = (chapterId: ChapterId) => Promise<ReadingProgress | null>;
+type SaveReadingProgress = (progress: ReadingProgress) => Promise<ReadingProgress>;
 type CreatePageImageSrc = (path: string) => string;
 
 type LocalFolderImportPanelProps = {
   createPageImageSrc?: CreatePageImageSrc;
   getLibrarySnapshot?: GetLibrarySnapshot;
+  getReadingProgress?: GetReadingProgress;
   importLocalFolder?: ImportLocalFolder;
   listLibraryItems?: ListLibraryItems;
+  saveReadingProgress?: SaveReadingProgress;
   selectFolder?: SelectFolder;
 };
 
@@ -45,19 +51,28 @@ const createGetLibrarySnapshot = (store: LibraryStorageStore): GetLibrarySnapsho
   return (mangaId: MangaId) => store.getLibrarySnapshot(mangaId);
 };
 
+const createGetReadingProgress = (store: LibraryStorageStore): GetReadingProgress => {
+  return (chapterId: ChapterId) => store.getReadingProgress(chapterId);
+};
+
+const createSaveReadingProgress = (store: LibraryStorageStore): SaveReadingProgress => {
+  return (progress: ReadingProgress) => store.saveReadingProgress(progress);
+};
+
 const defaultStore = createTauriLibraryStorageStore();
 const defaultImportLocalFolder = createImportLocalFolder(defaultStore);
 const defaultListLibraryItems = createListLibraryItems(defaultStore);
 const defaultGetLibrarySnapshot = createGetLibrarySnapshot(defaultStore);
-
-const getLocalPagePath = (page: Page): string | null =>
-  page.resource.kind === "file" ? page.resource.path : null;
+const defaultGetReadingProgress = createGetReadingProgress(defaultStore);
+const defaultSaveReadingProgress = createSaveReadingProgress(defaultStore);
 
 export function LocalFolderImportPanel({
   createPageImageSrc = convertFileSrc,
   getLibrarySnapshot = defaultGetLibrarySnapshot,
+  getReadingProgress = defaultGetReadingProgress,
   importLocalFolder = defaultImportLocalFolder,
   listLibraryItems = defaultListLibraryItems,
+  saveReadingProgress = defaultSaveReadingProgress,
   selectFolder = defaultSelectFolder,
 }: LocalFolderImportPanelProps) {
   const { t } = useTranslation();
@@ -67,19 +82,16 @@ export function LocalFolderImportPanel({
   const [items, setItems] = useState<readonly LibraryItem[]>([]);
   const [manualPath, setManualPath] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [readerPageIndex, setReaderPageIndex] = useState<number | null>(null);
+  const [isReaderOpen, setIsReaderOpen] = useState(false);
+  const [readerProgress, setReaderProgress] = useState<ReadingProgress | null>(null);
   const [readerError, setReaderError] = useState<string | null>(null);
 
   const isBusy = status === "selecting" || status === "importing";
-  const readerPage =
-    snapshot !== null && readerPageIndex !== null
-      ? (snapshot.pages[readerPageIndex] ?? null)
-      : null;
-  const readerPagePath = readerPage === null ? null : getLocalPagePath(readerPage);
-  const readerImageSrc = useMemo(
-    () => (readerPagePath === null ? null : createPageImageSrc(readerPagePath)),
-    [createPageImageSrc, readerPagePath],
-  );
+  const readerChapter = snapshot?.chapters[0] ?? null;
+  const readerPages =
+    readerChapter === null
+      ? []
+      : (snapshot?.pages.filter((page) => page.chapterId === readerChapter.id) ?? []);
 
   useEffect(() => {
     let isMounted = true;
@@ -119,7 +131,8 @@ export function LocalFolderImportPanel({
 
       setSnapshot(importedSnapshot);
       setSelectedMangaId(importedSnapshot.manga.id);
-      setReaderPageIndex(importedSnapshot.pages.length > 0 ? 0 : null);
+      setIsReaderOpen(false);
+      setReaderProgress(null);
       setReaderError(null);
       setItems(await listLibraryItems());
       setStatus("success");
@@ -132,41 +145,40 @@ export function LocalFolderImportPanel({
   const handleOpenItem = async (item: LibraryItem) => {
     setError(null);
     setSelectedMangaId(item.mangaId);
+    setIsReaderOpen(false);
+    setReaderProgress(null);
 
     try {
       const loadedSnapshot = await getLibrarySnapshot(item.mangaId);
       setSnapshot(loadedSnapshot);
-      setReaderPageIndex(loadedSnapshot !== null && loadedSnapshot.pages.length > 0 ? 0 : null);
       setReaderError(null);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : t("library.detailError"));
     }
   };
 
-  const handleOpenReader = () => {
-    if (snapshot === null || snapshot.pages.length === 0) {
+  const handleOpenReader = async () => {
+    if (readerChapter === null || readerPages.length === 0) {
       setReaderError(t("reader.empty"));
       return;
     }
 
-    setReaderPageIndex(0);
-    setReaderError(null);
-  };
-
-  const handlePreviousPage = () => {
-    setReaderError(null);
-    setReaderPageIndex((current) => (current === null ? 0 : Math.max(0, current - 1)));
-  };
-
-  const handleNextPage = () => {
-    if (snapshot === null) {
-      return;
+    try {
+      setReaderProgress(await getReadingProgress(readerChapter.id));
+      setReaderError(null);
+      setIsReaderOpen(true);
+    } catch (cause) {
+      setReaderError(cause instanceof Error ? cause.message : t("reader.progressError"));
     }
+  };
 
-    setReaderError(null);
-    setReaderPageIndex((current) =>
-      current === null ? 0 : Math.min(snapshot.pages.length - 1, current + 1),
-    );
+  const handleProgressChange = async (progress: ReadingProgress) => {
+    try {
+      setReaderProgress(await saveReadingProgress(progress));
+      setReaderError(null);
+    } catch (cause) {
+      setReaderError(cause instanceof Error ? cause.message : t("reader.progressError"));
+    }
   };
 
   return (
@@ -248,55 +260,49 @@ export function LocalFolderImportPanel({
           <Button
             className="primary-action reader-open-action"
             isDisabled={snapshot.pages.length === 0}
-            onPress={handleOpenReader}
+            onPress={() => void handleOpenReader()}
           >
             {t("reader.open")}
           </Button>
         </section>
       ) : null}
 
-      {readerPageIndex !== null && snapshot !== null ? (
-        <section className="reader-preview" aria-labelledby="local-reader-title">
-          <div className="reader-toolbar">
+      {isReaderOpen && readerChapter !== null ? (
+        <Reader.Root
+          aria-labelledby="local-reader-title"
+          chapterId={readerChapter.id}
+          className="reader-preview"
+          createPageImageSrc={createPageImageSrc}
+          initialProgress={readerProgress}
+          key={readerChapter.id}
+          onProgressChange={handleProgressChange}
+          pages={readerPages}
+        >
+          <Reader.Header className="reader-toolbar">
             <div>
-              <h3 id="local-reader-title">{t("reader.title")}</h3>
-              <p>
-                {t("reader.pageCounter", {
-                  current: readerPageIndex + 1,
-                  total: snapshot.pages.length,
-                })}
-              </p>
+              <Reader.Title id="local-reader-title">{t("reader.title")}</Reader.Title>
+              <Reader.Counter>
+                {({ current, total }) => t("reader.pageCounter", { current, total })}
+              </Reader.Counter>
             </div>
-            <div className="reader-actions">
-              <Button
-                className="secondary-action"
-                isDisabled={readerPageIndex === 0}
-                onPress={handlePreviousPage}
-                size="sm"
-              >
-                {t("reader.previous")}
-              </Button>
-              <Button
-                className="secondary-action"
-                isDisabled={readerPageIndex >= snapshot.pages.length - 1}
-                onPress={handleNextPage}
-                size="sm"
-              >
-                {t("reader.next")}
-              </Button>
-            </div>
-          </div>
-          {readerImageSrc !== null && readerPage !== null ? (
-            <img
-              alt={readerPage.displayName}
+            <Reader.Controls aria-label={t("reader.navigation")} className="reader-actions">
+              <Reader.Previous className="secondary-action">{t("reader.previous")}</Reader.Previous>
+              <Reader.Separator />
+              <Reader.Next className="secondary-action">{t("reader.next")}</Reader.Next>
+            </Reader.Controls>
+          </Reader.Header>
+          <Reader.Viewport>
+            {readerError === null ? null : (
+              <Reader.Status aria-live="polite" className="reader-error">
+                {readerError}
+              </Reader.Status>
+            )}
+            <Reader.Page
               className="reader-image"
-              draggable={false}
-              src={readerImageSrc}
+              unsupportedMessage={t("reader.unsupportedResource")}
             />
-          ) : (
-            <p className="reader-error">{readerError ?? t("reader.unsupportedResource")}</p>
-          )}
-        </section>
+          </Reader.Viewport>
+        </Reader.Root>
       ) : null}
     </section>
   );
