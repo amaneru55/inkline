@@ -45,6 +45,11 @@ Future migrations should:
 - update `user_version` only after the step succeeds
 - avoid destructive rewrites unless an explicit backup/restore path exists
 
+The next schema migration must make two existing product concepts queryable and durable:
+
+- normalized manga tags and their many-to-many assignment, while keeping migration compatibility with the current `tags_json` field
+- explicit page order metadata so a user-defined drag order can be distinguished from the default natural order
+
 ## Runtime Boundary
 
 Rust owns:
@@ -77,6 +82,39 @@ The first import service is path driven. The frontend passes a selected folder p
 The frontend now includes a folder picker, manual path entry, a minimal persisted-item list, and snapshot details. Duplicate handling, metadata editing, archive import, multi-chapter splitting, and full library lifecycle UI are still future work on the same storage boundary.
 
 When an import or snapshot read returns local file pages, Rust adds those exact files to Tauri's asset protocol scope before the frontend renders them. This also restores access after an app restart and avoids a global filesystem wildcard. The reader loads and saves `reading_progress` through the typed storage adapter.
+
+## Page Ordering
+
+Page order follows a two-level rule:
+
+1. New folder files and archive entries receive a deterministic natural order derived from their relative path and file name.
+2. A user drag operation writes an explicit order that takes precedence and survives restart.
+
+Rescanning matches pages by stable resource identity. Existing pages keep their manual relative order, removed pages disappear, and newly discovered pages are appended in natural order. “Reset to automatic order” clears the explicit override and recomputes the natural order. The same service owns folder paths and archive entry paths so the UI does not contain source-specific sorting logic.
+
+## Archive Sessions and Temporary Pages
+
+ZIP/CBZ support is session based. Opening an archive reads its directory and metadata first; it must not extract the complete archive. If encrypted entries are detected, the command returns a typed `password-required` result before a page is exposed. Password values are never logged and are kept in memory for the reading session by default.
+
+The archive page provider extracts only the current page and a small preload window into an app-owned session directory beneath the system temporary directory. A manifest records the archive identity, session creation/access time, extracted entries and byte usage. Durable library rows reference the archive and entry path, never the temporary extracted path.
+
+Cleanup has three independent safety paths:
+
+- close-document cleanup, immediate or delayed according to user settings
+- normal application-exit cleanup
+- startup scavenging for expired session directories left by crashes or forced termination
+
+The default is delayed close-document cleanup so reopening is fast without allowing an unbounded cache. Users can select immediate cleanup or configure the delay and cache-size ceiling. Cache deletion must be safe to retry and must never delete durable library data or arbitrary directories outside the app-owned temp root.
+
+## Tags
+
+Tags belong to library metadata rather than source metadata. Tag values are trimmed, normalized for lookup, deduplicated case-insensitively, and retain one display form. The storage API will expose tag assignment plus tag-aware library queries; the frontend must not filter a large library by loading every row and parsing `tags_json`.
+
+## Import Metadata Candidates
+
+Folder names and archive file names pass through the same deterministic local parser before import. The parser may emit title, author, volume/chapter, language and edition candidates together with confidence and the original unmodified name. Parsing is advisory: an unrecognized name still imports, low-confidence fields remain editable, and no network lookup is required.
+
+The import confirmation stores the accepted values separately from the raw source name and parser candidates. Later rescans may refresh candidates but must not overwrite fields the user has edited explicitly.
 
 ## Current Commands
 
