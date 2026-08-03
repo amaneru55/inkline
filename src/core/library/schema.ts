@@ -32,6 +32,11 @@ export const libraryItemIdSchema = z.custom<LibraryItemId>(
   (value) => typeof value === "string" && value.startsWith("library-item:"),
 );
 
+const optionalPageDimensionSchema = z.preprocess(
+  (value) => (value === null ? undefined : value),
+  z.number().int().positive().optional(),
+);
+
 export const sourceRefSchema = z.object({
   id: sourceIdSchema,
   kind: sourceKindSchema,
@@ -84,8 +89,8 @@ export const pageSchema = z.object({
   index: z.number().int().nonnegative(),
   resource: pageResourceSchema,
   displayName: z.string().min(1),
-  width: z.number().int().positive().optional(),
-  height: z.number().int().positive().optional(),
+  width: optionalPageDimensionSchema,
+  height: optionalPageDimensionSchema,
 });
 
 export const libraryItemSchema = z.object({

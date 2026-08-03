@@ -66,4 +66,57 @@ describe("storage boundary schemas", () => {
 
     expect(parseLibrarySnapshot(snapshot)).toEqual(snapshot);
   });
+
+  it("normalizes null page dimensions returned by the Rust boundary", () => {
+    const snapshot = {
+      source,
+      manga: {
+        id: "manga:one",
+        title: "One",
+        authors: [],
+        status: "unknown",
+        source,
+        createdAt,
+        updatedAt: createdAt,
+      },
+      chapters: [
+        {
+          id: "chapter:one",
+          mangaId: "manga:one",
+          title: "Chapter 1",
+          index: 0,
+          source,
+          createdAt,
+          updatedAt: createdAt,
+        },
+      ],
+      pages: [
+        {
+          id: "page:one",
+          chapterId: "chapter:one",
+          index: 0,
+          resource: { kind: "file", path: "D:/library/one/001.png" },
+          displayName: "001.png",
+          width: null,
+          height: null,
+        },
+      ],
+      libraryItem: {
+        id: "library-item:one",
+        mangaId: "manga:one",
+        title: "One",
+        favorite: false,
+        tags: [],
+        rating: null,
+        lastReadAt: null,
+        createdAt,
+        updatedAt: createdAt,
+      },
+    } as const;
+
+    const parsed = parseLibrarySnapshot(snapshot);
+
+    expect(parsed.pages[0]?.width).toBeUndefined();
+    expect(parsed.pages[0]?.height).toBeUndefined();
+  });
 });
