@@ -35,6 +35,7 @@ Rust/Tauri owns platform, storage, and heavy work:
 
 - filesystem access, directory scanning, file watching, and path permissions
 - archive reading, range reads, and page extraction
+- cover-candidate scanning, managed cover copies, thumbnail generation, crop rendering, and reference-safe cleanup
 - SQLite, migrations, transactions, indexes, and backup/restore primitives
 - cache directories, large file lifecycle, and page resource resolution
 - background tasks for import, indexing, downloads, OCR, translation, cleanup, and retry
@@ -60,6 +61,7 @@ Examples:
 - `ReadingProgress`
 - `Bookmark`
 - `MetadataCandidate`
+- `CoverCandidate`
 - `AutomationDecision`
 - `ReaderPreferences`
 - import plans and diagnostics

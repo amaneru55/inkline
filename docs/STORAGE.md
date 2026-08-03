@@ -52,6 +52,7 @@ The next migrations must evolve the current v1 model without losing existing dat
 - add metadata candidates, field provenance, confidence, and user locks
 - add explicit page order metadata so a user-defined drag order can be distinguished from the default natural order
 - add normalized tags, bookmarks, automation settings, duplicate fingerprints, and PageView overrides
+- add cover candidates, selected-cover provenance, crop/focal parameters, managed cover assets, and user locks
 
 This does not need to be one large migration. Each migration must keep the application able to open an existing v1 library, verify row counts and references, and roll back or restore from backup if validation fails.
 
@@ -117,6 +118,22 @@ Page order follows a two-level rule:
 
 Rescanning matches pages by stable resource identity. Existing pages keep their manual relative order, removed pages disappear, and newly discovered pages are appended in natural order. “Reset to automatic order” clears the explicit override and recomputes the natural order. The same service owns folder paths and archive entry paths so the UI does not contain source-specific sorting logic.
 
+## Covers
+
+Series, Book, and Release may each have a selected cover. A Series without an explicit selection inherits the cover of its preferred Book/Release, so version switching does not require duplicate cover records.
+
+Automatic selection runs after the file list and effective page order are stable:
+
+1. Keep a user-selected and locked cover.
+2. Search the Asset file list case-insensitively for explicit cover names such as `cover`, `front`, `folder`, `poster`, and `封面`, while excluding back-cover names such as `back`, `rear`, and `封底`.
+3. If no reliable named candidate exists, use the first Page in the final effective order, including a persisted manual order.
+
+Multiple named candidates are ranked deterministically by explicit-name priority, proximity to the Asset root, usable dimensions/quality, and natural path order. The candidate list is retained separately from the selected result so the choice remains explainable and can be recomputed after a rescan.
+
+Users may select any existing Page or another local image, then optionally store crop and focal-position parameters. InkNest creates a non-destructive managed cover asset instead of relying only on the external path. Store its scope, provenance, original Page/Asset reference or source-path fingerprint, generated content hash, dimensions, crop/focal parameters, algorithm version, selection time, and lock state. A user selection is locked until “Reset to automatic cover” is requested; rescans may update candidates but cannot replace it.
+
+Managed cover assets are durable library data and survive source moves or removal of the original page. Derived thumbnails remain disposable cache data. Cover cleanup is separate from archive-session temp cleanup and must retain every asset referenced by a selected cover.
+
 ## Archive Sessions and Temporary Pages
 
 ZIP/CBZ support is session based. Opening an archive reads its directory and metadata first; it must not extract the complete archive. If encrypted entries are detected, the command returns a typed `password-required` result before a page is exposed. Password values are never logged and are kept in memory for the reading session by default.
@@ -145,7 +162,7 @@ Safe automation is enabled by default. High-confidence candidates can create or 
 
 ## Automation Settings and Decisions
 
-Automatic grouping, release selection, metadata extraction, page ordering, wide-page splitting, facing-page joining, cover generation, file watching, and cache cleanup have explicit policy records. Policies support global defaults plus later library/series overrides.
+Automatic grouping, release selection, metadata extraction, page ordering, cover selection, wide-page splitting, facing-page joining, file watching, and cache cleanup have explicit policy records. Policies support global defaults plus later library/series overrides. Automatic cover selection is enabled by default, while explicit user covers remain locked until reset.
 
 Every automatic decision must be explainable and reversible. Store the rule or algorithm version, inputs/fingerprints, confidence, result, timestamp, and whether the user overrode it. User corrections take precedence until explicitly unlocked.
 
