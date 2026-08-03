@@ -1,8 +1,9 @@
 import { Button, Input, Label, TextField } from "@heroui/react";
+import { convertFileSrc } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { LibraryItem, MangaId } from "../../core/library";
+import type { LibraryItem, MangaId, Page } from "../../core/library";
 import type { LibrarySnapshot, LibraryStorageStore } from "../../core/storage";
 import { createTauriLibraryStorageStore } from "../../infrastructure/storage/tauriLibraryStorageStore";
 
@@ -12,8 +13,10 @@ type SelectFolder = () => Promise<string | null>;
 type ImportLocalFolder = (path: string) => Promise<LibrarySnapshot>;
 type ListLibraryItems = () => Promise<readonly LibraryItem[]>;
 type GetLibrarySnapshot = (mangaId: MangaId) => Promise<LibrarySnapshot | null>;
+type CreatePageImageSrc = (path: string) => string;
 
 type LocalFolderImportPanelProps = {
+  createPageImageSrc?: CreatePageImageSrc;
   getLibrarySnapshot?: GetLibrarySnapshot;
   importLocalFolder?: ImportLocalFolder;
   listLibraryItems?: ListLibraryItems;
@@ -47,7 +50,11 @@ const defaultImportLocalFolder = createImportLocalFolder(defaultStore);
 const defaultListLibraryItems = createListLibraryItems(defaultStore);
 const defaultGetLibrarySnapshot = createGetLibrarySnapshot(defaultStore);
 
+const getLocalPagePath = (page: Page): string | null =>
+  page.resource.kind === "file" ? page.resource.path : null;
+
 export function LocalFolderImportPanel({
+  createPageImageSrc = convertFileSrc,
   getLibrarySnapshot = defaultGetLibrarySnapshot,
   importLocalFolder = defaultImportLocalFolder,
   listLibraryItems = defaultListLibraryItems,
@@ -60,8 +67,19 @@ export function LocalFolderImportPanel({
   const [items, setItems] = useState<readonly LibraryItem[]>([]);
   const [manualPath, setManualPath] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [readerPageIndex, setReaderPageIndex] = useState<number | null>(null);
+  const [readerError, setReaderError] = useState<string | null>(null);
 
   const isBusy = status === "selecting" || status === "importing";
+  const readerPage =
+    snapshot !== null && readerPageIndex !== null
+      ? (snapshot.pages[readerPageIndex] ?? null)
+      : null;
+  const readerPagePath = readerPage === null ? null : getLocalPagePath(readerPage);
+  const readerImageSrc = useMemo(
+    () => (readerPagePath === null ? null : createPageImageSrc(readerPagePath)),
+    [createPageImageSrc, readerPagePath],
+  );
 
   useEffect(() => {
     let isMounted = true;
@@ -101,6 +119,8 @@ export function LocalFolderImportPanel({
 
       setSnapshot(importedSnapshot);
       setSelectedMangaId(importedSnapshot.manga.id);
+      setReaderPageIndex(importedSnapshot.pages.length > 0 ? 0 : null);
+      setReaderError(null);
       setItems(await listLibraryItems());
       setStatus("success");
     } catch (cause) {
@@ -114,10 +134,39 @@ export function LocalFolderImportPanel({
     setSelectedMangaId(item.mangaId);
 
     try {
-      setSnapshot(await getLibrarySnapshot(item.mangaId));
+      const loadedSnapshot = await getLibrarySnapshot(item.mangaId);
+      setSnapshot(loadedSnapshot);
+      setReaderPageIndex(loadedSnapshot !== null && loadedSnapshot.pages.length > 0 ? 0 : null);
+      setReaderError(null);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : t("library.detailError"));
     }
+  };
+
+  const handleOpenReader = () => {
+    if (snapshot === null || snapshot.pages.length === 0) {
+      setReaderError(t("reader.empty"));
+      return;
+    }
+
+    setReaderPageIndex(0);
+    setReaderError(null);
+  };
+
+  const handlePreviousPage = () => {
+    setReaderError(null);
+    setReaderPageIndex((current) => (current === null ? 0 : Math.max(0, current - 1)));
+  };
+
+  const handleNextPage = () => {
+    if (snapshot === null) {
+      return;
+    }
+
+    setReaderError(null);
+    setReaderPageIndex((current) =>
+      current === null ? 0 : Math.min(snapshot.pages.length - 1, current + 1),
+    );
   };
 
   return (
@@ -196,6 +245,57 @@ export function LocalFolderImportPanel({
               <li key={page.id}>{page.displayName}</li>
             ))}
           </ol>
+          <Button
+            className="primary-action reader-open-action"
+            isDisabled={snapshot.pages.length === 0}
+            onPress={handleOpenReader}
+          >
+            {t("reader.open")}
+          </Button>
+        </section>
+      ) : null}
+
+      {readerPageIndex !== null && snapshot !== null ? (
+        <section className="reader-preview" aria-labelledby="local-reader-title">
+          <div className="reader-toolbar">
+            <div>
+              <h3 id="local-reader-title">{t("reader.title")}</h3>
+              <p>
+                {t("reader.pageCounter", {
+                  current: readerPageIndex + 1,
+                  total: snapshot.pages.length,
+                })}
+              </p>
+            </div>
+            <div className="reader-actions">
+              <Button
+                className="secondary-action"
+                isDisabled={readerPageIndex === 0}
+                onPress={handlePreviousPage}
+                size="sm"
+              >
+                {t("reader.previous")}
+              </Button>
+              <Button
+                className="secondary-action"
+                isDisabled={readerPageIndex >= snapshot.pages.length - 1}
+                onPress={handleNextPage}
+                size="sm"
+              >
+                {t("reader.next")}
+              </Button>
+            </div>
+          </div>
+          {readerImageSrc !== null && readerPage !== null ? (
+            <img
+              alt={readerPage.displayName}
+              className="reader-image"
+              draggable={false}
+              src={readerImageSrc}
+            />
+          ) : (
+            <p className="reader-error">{readerError ?? t("reader.unsupportedResource")}</p>
+          )}
         </section>
       ) : null}
     </section>

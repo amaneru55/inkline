@@ -308,6 +308,60 @@ input {
   font-size: 0.86rem;
 }
 
+.reader-open-action {
+  margin-top: 16px;
+}
+
+.reader-preview {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 14px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--reader-background);
+}
+
+.reader-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  color: var(--accent-foreground);
+}
+
+.reader-toolbar h3 {
+  margin: 0;
+  color: var(--accent-foreground);
+  font-size: 1rem;
+}
+
+.reader-toolbar p {
+  margin: 2px 0 0;
+  color: color-mix(in oklch, var(--accent-foreground) 72%, transparent);
+  font-size: 0.9rem;
+}
+
+.reader-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.reader-image {
+  width: min(100%, 760px);
+  max-height: 72vh;
+  justify-self: center;
+  object-fit: contain;
+  border-radius: calc(var(--radius) * 0.75);
+  background: color-mix(in oklch, var(--reader-background) 70%, black);
+}
+
+.reader-error {
+  margin: 0;
+  color: var(--accent-foreground);
+}
+
 .eyebrow {
   margin: 0 0 12px;
   color: var(--accent);
@@ -391,6 +445,15 @@ h1 {
 
   .import-actions {
     min-width: 0;
+    width: 100%;
+  }
+
+  .reader-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .reader-actions {
     width: 100%;
   }
 

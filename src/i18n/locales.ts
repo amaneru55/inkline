@@ -46,6 +46,15 @@ export const resources = {
         pages: "Pages",
         detailError: "Failed to load library item.",
       },
+      reader: {
+        title: "Reader",
+        open: "Read",
+        previous: "Previous",
+        next: "Next",
+        pageCounter: "Page {{current}} / {{total}}",
+        empty: "This item has no pages.",
+        unsupportedResource: "This page cannot be previewed yet.",
+      },
       language: {
         label: "语言",
         chinese: "中文",
@@ -114,6 +123,15 @@ export const resources = {
         chapters: "Chapters",
         pages: "Pages",
         detailError: "Failed to load library item.",
+      },
+      reader: {
+        title: "Reader",
+        open: "Read",
+        previous: "Previous",
+        next: "Next",
+        pageCounter: "Page {{current}} / {{total}}",
+        empty: "This item has no pages.",
+        unsupportedResource: "This page cannot be previewed yet.",
       },
       language: {
         label: "Language",

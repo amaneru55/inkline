@@ -7,6 +7,7 @@ import "../../i18n";
 import { LocalFolderImportPanel } from "./LocalFolderImportPanel";
 
 const createdAt = "2026-06-13T12:00:00Z";
+const createPageImageSrc = (path: string) => `asset://localhost/${encodeURIComponent(path)}`;
 const source = {
   id: "source:local-folder:inkline",
   kind: "local-folder",
@@ -76,6 +77,7 @@ describe("LocalFolderImportPanel", () => {
 
     render(
       <LocalFolderImportPanel
+        createPageImageSrc={createPageImageSrc}
         getLibrarySnapshot={() => Promise.resolve(snapshot)}
         importLocalFolder={importLocalFolder}
         listLibraryItems={() => Promise.resolve([])}
@@ -99,6 +101,7 @@ describe("LocalFolderImportPanel", () => {
 
     render(
       <LocalFolderImportPanel
+        createPageImageSrc={createPageImageSrc}
         getLibrarySnapshot={() => Promise.resolve(snapshot)}
         importLocalFolder={importLocalFolder}
         listLibraryItems={() => Promise.resolve([])}
@@ -116,6 +119,7 @@ describe("LocalFolderImportPanel", () => {
   it("loads persisted library items", async () => {
     render(
       <LocalFolderImportPanel
+        createPageImageSrc={createPageImageSrc}
         getLibrarySnapshot={() => Promise.resolve(snapshot)}
         importLocalFolder={() => Promise.resolve(snapshot)}
         listLibraryItems={() => Promise.resolve([snapshot.libraryItem])}
@@ -134,6 +138,7 @@ describe("LocalFolderImportPanel", () => {
 
     render(
       <LocalFolderImportPanel
+        createPageImageSrc={createPageImageSrc}
         getLibrarySnapshot={getLibrarySnapshot}
         importLocalFolder={() => Promise.resolve(snapshot)}
         listLibraryItems={() => Promise.resolve([snapshot.libraryItem])}
@@ -155,6 +160,7 @@ describe("LocalFolderImportPanel", () => {
 
     render(
       <LocalFolderImportPanel
+        createPageImageSrc={createPageImageSrc}
         getLibrarySnapshot={() => Promise.resolve(snapshot)}
         importLocalFolder={importLocalFolder}
         listLibraryItems={() => Promise.resolve([])}
