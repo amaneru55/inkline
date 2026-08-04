@@ -37,7 +37,7 @@ Series（作品）
 - PageView 不改写原图或压缩包，只保存变换规则和用户覆盖。
 - 进度既保存精确 Release/Page 锚点，也保存 Series/Book 级继续阅读指针。
 
-当前 `Manga`/`Chapter` 是可运行的第一版过渡模型，必须通过 SQLite 增量迁移演进，不能破坏已有资料库和进度。
+当前 API 仍保留 `Manga`/`Chapter` 兼容 DTO；SQLite v2 已将它们增量映射为 Series/Book/Release/Asset，并保留已有资料库、页面和进度。后续功能逐步切换到新层级，不直接删除兼容数据。
 
 ## 4. 当前真实基线
 
@@ -47,6 +47,7 @@ Series（作品）
 - 依赖已更新到开发前确认的稳定版本；新增依赖仍需单独确认最新稳定版本、许可证和包体积。
 - 已有中英文、主题、设置持久化、原生菜单、托盘和窗口状态恢复。
 - 已有 Manga、Chapter、Page、Source、LibraryItem、ReadingProgress 和 ReaderPreferences 第一版模型。
+- 已有 Series、Book、Release、Asset 共享 DTO 与引用完整性校验；SQLite v2 可迁移 v1 数据，并让现有导入双写兼容层级。
 - 页面资源已预留本地文件、压缩包 entry、远程 URL 和生成结果。
 - 可以选择图片文件夹、递归扫描图片、自然排序、写入 SQLite 并从资料库重新打开。
 - 可以单页前后翻页，并恢复与保存章节进度。
@@ -54,7 +55,7 @@ Series（作品）
 
 ### 已知缺口
 
-- 没有 Series/Book/Release/Asset 正式层级、字段来源/锁定和自动化决策模型。
+- Series/Book/Release/Asset 目前是从 v1 一对一生成的兼容身份，尚未支持多卷归组、多 Release、字段来源/锁定和自动化决策。
 - 同名文件夹可能发生 ID 冲突；重复导入、重扫、移动重连和失效页面语义不完整。
 - 自然排序已存在，但没有拖拽人工顺序、重置和重扫合并。
 - 没有 ZIP/CBZ 读取、密码预检、惰性解压和临时目录生命周期。
@@ -69,6 +70,8 @@ Series（作品）
 ### M1：统一内容身份与自动导入
 
 目标：让所有后续功能建立在正确的作品、阅读单元、版本和实际文件身份上。
+
+当前进度：已完成共享 DTO、引用完整性校验、SQLite v1→v2 事务迁移、迁移后行数/引用验证和现有导入双写。下一切片是确定性的文件名解析与 MetadataCandidate。
 
 范围：
 

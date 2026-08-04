@@ -95,7 +95,7 @@ Planned usage:
 - use parsed values in app providers, Tauri infrastructure adapters, import/export, and sync code
 - keep high-frequency reader internals as plain typed functions
 
-Current status: `zod@4.4.3` was confirmed as the current npm latest version on 2026-06-13 and is installed. During active development, `pnpm-workspace.yaml` sets `minimumReleaseAge` to 60 minutes. Before release, raise the value back to a stricter window such as 1440 minutes.
+Current status: `zod@4.4.3` was reconfirmed as the current npm latest version on 2026-08-04 and is installed. During active development, `pnpm-workspace.yaml` sets `minimumReleaseAge` to 60 minutes. Before release, raise the value back to a stricter window such as 1440 minutes.
 
 `allowBuilds` only allows reviewed dependency build scripts. At the moment, `esbuild` is explicitly allowed because it is required by the Vite/Storybook toolchain. Do not enable `dangerouslyAllowAllBuilds`.
 
@@ -115,7 +115,7 @@ User chooses path in UI
   -> Frontend refreshes query data and opens the reader
 ```
 
-The currently implemented flow is shorter: after path selection, Rust scans and sorts the folder, creates the v1 Manga/Chapter snapshot, and persists it to SQLite in one command; the frontend validates the returned snapshot and refreshes the library. It does not yet expose candidates, confidence, grouping decisions, or user locks. The TypeScript folder import plan remains a pure helper for semantics and tests, while Rust is already authoritative for persisted imports.
+The currently implemented flow is shorter: after path selection, Rust scans and sorts the folder, creates the Manga/Chapter compatibility snapshot plus a Series/Book/default Release/Asset identity, and persists both in SQLite in one command. The frontend validates and retains the target identity before refreshing the library, but the current UI still reads compatibility fields. It does not yet expose metadata candidates, confidence, grouping decisions, or user locks. The TypeScript folder import plan remains a pure helper for semantics and tests, while Rust is already authoritative for persisted imports.
 
 ## Reader Flow Boundary
 
@@ -141,6 +141,6 @@ Local library storage is owned by Rust. The SQLite database lives under the Taur
 
 Frontend TypeScript may call storage through typed infrastructure adapters only. It validates Tauri command responses with Zod schemas in `src/core/storage`, then passes parsed DTOs into app state or future query caches. It must not construct SQL, open SQLite files, or use `localStorage` for library data.
 
-Rust owns schema initialization, migrations, transactions, indexes, SQLite pragmas, and durable writes. The first schema stores sources, manga, chapters, pages, library items, and reading progress with `PRAGMA user_version = 1`. Future migrations introduce Series/Book/Release/Asset, PageView overrides, bookmarks, tags, automation decisions, field provenance and locks while preserving v1 data; migrations move monotonically and keep steps idempotent.
+Rust owns schema initialization, migrations, transactions, indexes, SQLite pragmas, and durable writes. Schema v1 stores sources, manga, chapters, pages, library items, and reading progress. Schema v2 additively creates Series/Book/Release/Asset, backfills page/library/progress references, validates counts and references, and retains v1 compatibility data. Future migrations add real multi-Book/multi-Release grouping, PageView overrides, bookmarks, tags, automation decisions, field provenance and locks; migrations move monotonically and keep steps idempotent.
 
 Local folder import is also owned by Rust once a folder path is selected. Rust scans, filters, sorts, creates persistence DTOs, and writes the snapshot to SQLite. The frontend may initiate the command and validate the returned snapshot, but it should not perform the authoritative persisted import.

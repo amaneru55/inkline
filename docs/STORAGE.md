@@ -38,23 +38,32 @@ Version `1` creates:
 - `library_item`
 - `reading_progress`
 
-Future migrations should:
+Version `2` is implemented as an additive compatibility migration. It:
+
+- creates `series`, `book`, `release`, and `asset`
+- deterministically maps every v1 Manga/Chapter to a Series/Book plus one preferred default Release and Asset
+- adds target references to `page`, `library_item`, and `reading_progress`
+- validates row counts and all backfilled references before committing
+- keeps v1 tables and DTOs available while callers move to the new hierarchy
+
+The v1→v2 step runs in one transaction, records `user_version = 2` only after validation, and rolls back schema changes and data backfills together on failure. New compatibility imports dual-write both hierarchies. Rust returns a target identity snapshot and the frontend validates it without requiring the current UI to consume it yet.
+
+Future migrations must:
 
 - read the current `user_version`
 - run ordered migration steps inside transactions
 - update `user_version` only after the step succeeds
 - avoid destructive rewrites unless an explicit backup/restore path exists
 
-The next migrations must evolve the current v1 model without losing existing data:
+The next migrations must evolve the v2 compatibility model without losing existing data:
 
-- map `manga` to `series` and `chapter` to `book`
-- add `release` and `asset` so different languages, translations, layouts, revisions, and physical files are not collapsed into one row
 - add metadata candidates, field provenance, confidence, and user locks
+- allow multiple Books per Series and multiple Releases/Assets per Book instead of only the default compatibility mapping
 - add explicit page order metadata so a user-defined drag order can be distinguished from the default natural order
 - add normalized tags, bookmarks, automation settings, duplicate fingerprints, and PageView overrides
 - add cover candidates, selected-cover provenance, crop/focal parameters, managed cover assets, and user locks
 
-This does not need to be one large migration. Each migration must keep the application able to open an existing v1 library, verify row counts and references, and roll back or restore from backup if validation fails.
+This does not need to be one large migration. Each migration must keep the application able to open an existing v1 or v2 library, verify row counts and references, and roll back or restore from backup if validation fails.
 
 ## Target Content Hierarchy
 
@@ -101,7 +110,9 @@ The first import service is path driven. The frontend passes a selected folder p
 - recursively scans the folder
 - filters supported image extensions
 - naturally sorts page paths
-- creates one local source, one manga, one chapter, pages, and one library item
+- creates one local source, one Manga/Chapter compatibility snapshot, pages, and one library item
+- creates and returns the corresponding Series/Book/default Release/Asset identity
+- dual-writes compatibility and target hierarchy references
 - writes the generated snapshot to SQLite in a transaction
 - returns the persisted snapshot as a typed DTO
 

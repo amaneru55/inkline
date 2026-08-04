@@ -64,7 +64,7 @@ describe("createTauriLibraryStorageStore", () => {
       calls.push(command);
 
       if (command === "storage_init_database") {
-        return { path: "D:/data/library.sqlite3", schemaVersion: 1 };
+        return { path: "D:/data/library.sqlite3", schemaVersion: 2 };
       }
 
       if (command === "storage_get_library_snapshot") {
@@ -80,7 +80,7 @@ describe("createTauriLibraryStorageStore", () => {
 
     await expect(store.init()).resolves.toEqual({
       path: "D:/data/library.sqlite3",
-      schemaVersion: 1,
+      schemaVersion: 2,
     });
     await expect(store.getLibrarySnapshot("manga:one")).resolves.toEqual(snapshot);
     await expect(store.listLibraryItems()).resolves.toEqual([snapshot.libraryItem]);

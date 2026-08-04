@@ -65,7 +65,7 @@ pub fn create_local_folder_snapshot(
         .iter()
         .enumerate()
         .map(|(index, path)| PageRecord {
-            id: format!("page:{slug}:{}", format!("{:04}", index + 1)),
+            id: format!("page:{slug}:{:04}", index + 1),
             chapter_id: chapter_id.clone(),
             index: index as i64,
             resource: PageResource {
@@ -82,7 +82,7 @@ pub fn create_local_folder_snapshot(
         })
         .collect();
 
-    Ok(LibrarySnapshot {
+    let mut snapshot = LibrarySnapshot {
         source: source.clone(),
         manga: MangaRecord {
             id: manga_id.clone(),
@@ -114,7 +114,11 @@ pub fn create_local_folder_snapshot(
             created_at: imported_at.to_string(),
             updated_at: imported_at.to_string(),
         },
-    })
+        identity: None,
+    };
+    snapshot.identity = Some(database::content_identity_from_snapshot(&snapshot));
+
+    Ok(snapshot)
 }
 
 fn collect_image_paths(root: &Path) -> Result<Vec<PathBuf>, String> {
@@ -341,6 +345,12 @@ mod tests {
             vec!["001", "002", "010"]
         );
         assert_eq!(snapshot.pages.len(), 3);
+        let identity = snapshot.identity.as_ref().expect("target identity");
+        assert_eq!(identity.series.id, "series:inkline");
+        assert_eq!(identity.books[0].id, "book:inkline:001");
+        assert_eq!(identity.releases[0].id, "release:inkline:001:default");
+        assert_eq!(identity.assets[0].id, "asset:inkline:001:default");
+        assert_eq!(identity.assets[0].kind, "folder");
     }
 
     #[test]

@@ -1,6 +1,7 @@
 import * as z from "zod";
 import {
   chapterSchema,
+  contentIdentitySchema,
   libraryItemSchema,
   mangaSchema,
   pageSchema,
@@ -19,6 +20,7 @@ export const librarySnapshotSchema = z.object({
   chapters: z.array(chapterSchema),
   pages: z.array(pageSchema),
   libraryItem: libraryItemSchema,
+  identity: contentIdentitySchema.optional(),
 });
 
 export type DatabaseInfo = z.infer<typeof databaseInfoSchema>;

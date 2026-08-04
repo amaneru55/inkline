@@ -10,9 +10,9 @@ const source = {
 
 describe("storage boundary schemas", () => {
   it("parses database info from the Rust boundary", () => {
-    expect(parseDatabaseInfo({ path: "D:/data/library.sqlite3", schemaVersion: 1 })).toEqual({
+    expect(parseDatabaseInfo({ path: "D:/data/library.sqlite3", schemaVersion: 2 })).toEqual({
       path: "D:/data/library.sqlite3",
-      schemaVersion: 1,
+      schemaVersion: 2,
     });
   });
 
@@ -61,6 +61,49 @@ describe("storage boundary schemas", () => {
         lastReadAt: null,
         createdAt,
         updatedAt: createdAt,
+      },
+      identity: {
+        series: {
+          id: "series:one",
+          title: "One",
+          authors: ["A. Writer"],
+          status: "ongoing",
+          source,
+          createdAt,
+          updatedAt: createdAt,
+        },
+        books: [
+          {
+            id: "book:one",
+            seriesId: "series:one",
+            title: "Chapter 1",
+            index: 0,
+            source,
+            createdAt,
+            updatedAt: createdAt,
+          },
+        ],
+        releases: [
+          {
+            id: "release:one:default",
+            bookId: "book:one",
+            title: "Chapter 1",
+            source,
+            preferred: true,
+            createdAt,
+            updatedAt: createdAt,
+          },
+        ],
+        assets: [
+          {
+            id: "asset:one:default",
+            releaseId: "release:one:default",
+            source,
+            kind: "folder",
+            createdAt,
+            updatedAt: createdAt,
+          },
+        ],
       },
     } as const;
 
