@@ -16,6 +16,9 @@ src-tauri/target
 *.local
 mock/
 
+# Local application database and SQLite sidecar files
+library.sqlite3*
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
