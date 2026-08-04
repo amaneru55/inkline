@@ -37,7 +37,7 @@ Series（作品）
 - PageView 不改写原图或压缩包，只保存变换规则和用户覆盖。
 - 进度既保存精确 Release/Page 锚点，也保存 Series/Book 级继续阅读指针。
 
-当前 API 仍保留 `Manga`/`Chapter` 兼容 DTO；SQLite v2 已将它们增量映射为 Series/Book/Release/Asset，并保留已有资料库、页面和进度。后续功能逐步切换到新层级，不直接删除兼容数据。
+当前 SQLite schema v1 直接持久化 Series/Book/Release/Asset/Page；`Manga`/`Chapter` 只作为当前 UI 的兼容 DTO，由目标层级生成。产品尚未发布，已知旧草稿库直接重建，不承诺保留其中数据。
 
 ## 4. 当前真实基线
 
@@ -47,7 +47,7 @@ Series（作品）
 - 依赖已更新到开发前确认的稳定版本；新增依赖仍需单独确认最新稳定版本、许可证和包体积。
 - 已有中英文、主题、设置持久化、原生菜单、托盘和窗口状态恢复。
 - 已有 Manga、Chapter、Page、Source、LibraryItem、ReadingProgress 和 ReaderPreferences 第一版模型。
-- 已有 Series、Book、Release、Asset 共享 DTO 与引用完整性校验；SQLite v2 可迁移 v1 数据，并让现有导入双写兼容层级。
+- 已有 Series、Book、Release、Asset 共享 DTO 与引用完整性校验；SQLite schema v1 直接存储目标层级，当前导入和读取通过兼容视图保持 UI 可用。
 - 页面资源已预留本地文件、压缩包 entry、远程 URL 和生成结果。
 - 可以选择图片文件夹、递归扫描图片、自然排序、写入 SQLite 并从资料库重新打开。
 - 可以单页前后翻页，并恢复与保存章节进度。
@@ -55,7 +55,7 @@ Series（作品）
 
 ### 已知缺口
 
-- Series/Book/Release/Asset 目前是从 v1 一对一生成的兼容身份，尚未支持多卷归组、多 Release、字段来源/锁定和自动化决策。
+- 当前每次文件夹导入仍只生成一个 Series/Book/默认 Release/Asset，尚未支持多卷归组、多 Release、字段来源/锁定和自动化决策。
 - 同名文件夹可能发生 ID 冲突；重复导入、重扫、移动重连和失效页面语义不完整。
 - 自然排序已存在，但没有拖拽人工顺序、重置和重扫合并。
 - 没有 ZIP/CBZ 读取、密码预检、惰性解压和临时目录生命周期。
@@ -71,12 +71,12 @@ Series（作品）
 
 目标：让所有后续功能建立在正确的作品、阅读单元、版本和实际文件身份上。
 
-当前进度：已完成共享 DTO、引用完整性校验、SQLite v1→v2 事务迁移、迁移后行数/引用验证和现有导入双写。下一切片是确定性的文件名解析与 MetadataCandidate。
+当前进度：已完成共享 DTO、引用完整性校验、目标 SQLite schema v1、已知草稿库重建及 Manga/Chapter API 兼容视图。下一切片是确定性的文件名解析与 MetadataCandidate。
 
 范围：
 
 - 定义 Series、Book、Release、Asset、Page、MetadataCandidate、CoverCandidate 和 AutomationDecision。
-- 建立 SQLite 增量迁移，把现有 Manga/Chapter 数据安全映射到 Series/Book，并保留 LibraryItem 和 ReadingProgress。
+- 建立目标 SQLite schema v1，直接持久化 Series/Book/Release/Asset/Page；开发期已知草稿库允许重建。
 - 文件夹和压缩包名称使用同一解析器，提取作品名、作者/社团、卷/话、语言、翻译组、修订、页面布局和发布标记。
 - 自动将同名多卷归为 Series，将同卷不同语言/翻译/布局归为 Release。
 - 使用规范化名称、目录结构、显示/排序编号、文件哈希和后续页面特征辅助分组。
@@ -91,7 +91,7 @@ Series（作品）
 - 同一卷的原文、翻译、合页和单页文件显示为可切换 Release，而不是重复漫画。
 - 完全重复文件被识别但不会自动删除。
 - 未知命名仍可阅读；低置信度不会导致错误强制合并。
-- v1 数据迁移前后条目数、页面和阅读进度通过自动校验。
+- 已知开发期草稿库可安全重建；未知数据库结构不会被静默删除。
 
 ### M2：可靠页面清单、ZIP/CBZ 与安全缓存
 

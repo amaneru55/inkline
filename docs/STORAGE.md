@@ -29,24 +29,20 @@ This keeps it beside app configuration while separating business data from `sett
 
 SQLite `PRAGMA user_version` is the migration anchor.
 
-Version `1` creates:
+Version `1` is the pre-release target schema. It directly creates:
 
 - `source`
-- `manga`
-- `chapter`
+- `series`
+- `book`
+- `release`
+- `asset`
 - `page`
 - `library_item`
 - `reading_progress`
 
-Version `2` is implemented as an additive compatibility migration. It:
+`Manga` and `Chapter` remain compatibility DTOs for the current frontend; they are reconstructed from Series and Book records and are not persisted as tables.
 
-- creates `series`, `book`, `release`, and `asset`
-- deterministically maps every v1 Manga/Chapter to a Series/Book plus one preferred default Release and Asset
-- adds target references to `page`, `library_item`, and `reading_progress`
-- validates row counts and all backfilled references before committing
-- keeps v1 tables and DTOs available while callers move to the new hierarchy
-
-The v1→v2 step runs in one transaction, records `user_version = 2` only after validation, and rolls back schema changes and data backfills together on failure. New compatibility imports dual-write both hierarchies. Rust returns a target identity snapshot and the frontend validates it without requiring the current UI to consume it yet.
+The product has not shipped, so there is no historical migration or backfill contract yet. A database matching a known development-only draft layout (`manga`/`chapter`) is transactionally dropped and recreated as the target v1 schema, and its draft data is intentionally discarded. An unknown schema is rejected without deleting its tables. Once the first release ships, schema v1 becomes immutable and later changes must use ordered migrations.
 
 Future migrations must:
 
@@ -55,15 +51,15 @@ Future migrations must:
 - update `user_version` only after the step succeeds
 - avoid destructive rewrites unless an explicit backup/restore path exists
 
-The next migrations must evolve the v2 compatibility model without losing existing data:
+The next released schema versions must evolve the target model without losing user data:
 
 - add metadata candidates, field provenance, confidence, and user locks
-- allow multiple Books per Series and multiple Releases/Assets per Book instead of only the default compatibility mapping
+- allow import and grouping flows to create multiple Books per Series and multiple Releases/Assets per Book instead of only the current default mapping
 - add explicit page order metadata so a user-defined drag order can be distinguished from the default natural order
 - add normalized tags, bookmarks, automation settings, duplicate fingerprints, and PageView overrides
 - add cover candidates, selected-cover provenance, crop/focal parameters, managed cover assets, and user locks
 
-This does not need to be one large migration. Each migration must keep the application able to open an existing v1 or v2 library, verify row counts and references, and roll back or restore from backup if validation fails.
+This does not need to be one large migration. After release, each migration must keep the application able to open every supported released schema version, verify row counts and references, and roll back or restore from backup if validation fails.
 
 ## Target Content Hierarchy
 
@@ -110,11 +106,9 @@ The first import service is path driven. The frontend passes a selected folder p
 - recursively scans the folder
 - filters supported image extensions
 - naturally sorts page paths
-- creates one local source, one Manga/Chapter compatibility snapshot, pages, and one library item
-- creates and returns the corresponding Series/Book/default Release/Asset identity
-- dual-writes compatibility and target hierarchy references
-- writes the generated snapshot to SQLite in a transaction
-- returns the persisted snapshot as a typed DTO
+- creates one local source, one Series/Book/default Release/Asset identity, pages, and one library item
+- writes only the target v1 hierarchy to SQLite in a transaction
+- reconstructs and returns Manga/Chapter compatibility fields alongside the target identity in a typed DTO
 
 The frontend now includes a folder picker, manual path entry, a minimal persisted-item list, and snapshot details. Duplicate handling, metadata editing, archive import, multi-chapter splitting, and full library lifecycle UI are still future work on the same storage boundary.
 

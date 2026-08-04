@@ -21,7 +21,7 @@ Inkline 是一个本地优先、重视隐私的跨平台漫画阅读器。它首
 - Tauri 2 + React 19 + TypeScript 桌面应用骨架，以及 Vite、Tailwind CSS、HeroUI、Motion 和 TanStack 基础设施。
 - 中英文界面、可持久化的主题/明暗模式/语言设置，以及原生菜单、系统托盘、关闭到托盘和窗口状态恢复。
 - 漫画、章节、页面、来源、书架条目、阅读进度和阅读器偏好的第一版领域模型与 Zod 边界校验。
-- Rust + SQLite 本地资料库：schema v2、v1 事务迁移、Series/Book/Release/Asset 兼容身份、书架快照和阅读进度读写。
+- Rust + SQLite 本地资料库：目标 schema v1、Series/Book/Release/Asset 持久化、书架快照和阅读进度读写；已知开发期草稿库会直接重建。
 - 本地图片文件夹递归导入：目录选择或手动路径、图片过滤、自然排序、持久化及导入结果查看。
 - 最小本地书架界面，以及由共享 reader 状态驱动的单页阅读、前后翻页、RTL 键盘导航和阅读进度恢复。
 - Biome、Vitest、Rust 单元测试、Storybook 和统一的 `Makefile` 开发命令。

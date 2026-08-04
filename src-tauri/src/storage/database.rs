@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, Runtime};
 
 const DATABASE_FILE_NAME: &str = "library.sqlite3";
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 1;
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -274,25 +274,23 @@ fn open_connection(path: &Path) -> Result<Connection, String> {
 }
 
 fn ensure_schema(connection: &Connection) -> Result<(), String> {
-    let mut schema_version = current_schema_version(connection)?;
+    let schema_version = current_schema_version(connection)?;
 
-    if schema_version == 0 {
-        apply_schema_v1(connection)?;
-        schema_version = 1;
+    if schema_version == SCHEMA_VERSION && is_target_schema_v1(connection)? {
+        return Ok(());
     }
 
-    if schema_version == 1 {
-        apply_schema_v2(connection)?;
-        schema_version = 2;
+    if matches!(schema_version, 1 | 2) && is_known_draft_schema(connection)? {
+        return reset_known_draft_schema(connection);
     }
 
-    if schema_version != SCHEMA_VERSION {
-        return Err(format!(
-            "Unsupported database schema version: {schema_version}"
-        ));
+    if schema_version == 0 && !has_user_tables(connection)? {
+        return apply_schema_v1(connection);
     }
 
-    Ok(())
+    Err(format!(
+        "Unsupported database schema: user_version={schema_version}"
+    ))
 }
 
 fn current_schema_version(connection: &Connection) -> Result<i64, String> {
@@ -302,6 +300,50 @@ fn current_schema_version(connection: &Connection) -> Result<i64, String> {
 }
 
 fn apply_schema_v1(connection: &Connection) -> Result<(), String> {
+    let transaction = connection
+        .unchecked_transaction()
+        .map_err(|error| format!("Failed to start target schema v1 transaction: {error}"))?;
+
+    create_target_schema_v1(&transaction)?;
+    transaction
+        .pragma_update(None, "user_version", SCHEMA_VERSION)
+        .map_err(|error| format!("Failed to record target schema v1: {error}"))?;
+    transaction
+        .commit()
+        .map_err(|error| format!("Failed to commit target schema v1: {error}"))
+}
+
+fn reset_known_draft_schema(connection: &Connection) -> Result<(), String> {
+    let transaction = connection
+        .unchecked_transaction()
+        .map_err(|error| format!("Failed to start draft schema reset: {error}"))?;
+
+    transaction
+        .execute_batch(
+            "
+            DROP TABLE IF EXISTS reading_progress;
+            DROP TABLE IF EXISTS library_item;
+            DROP TABLE IF EXISTS page;
+            DROP TABLE IF EXISTS asset;
+            DROP TABLE IF EXISTS \"release\";
+            DROP TABLE IF EXISTS book;
+            DROP TABLE IF EXISTS series;
+            DROP TABLE IF EXISTS chapter;
+            DROP TABLE IF EXISTS manga;
+            DROP TABLE IF EXISTS source;
+            ",
+        )
+        .map_err(|error| format!("Failed to remove known draft schema: {error}"))?;
+    create_target_schema_v1(&transaction)?;
+    transaction
+        .pragma_update(None, "user_version", SCHEMA_VERSION)
+        .map_err(|error| format!("Failed to record reset target schema v1: {error}"))?;
+    transaction
+        .commit()
+        .map_err(|error| format!("Failed to commit draft schema reset: {error}"))
+}
+
+fn create_target_schema_v1(connection: &Connection) -> Result<(), String> {
     connection
         .execute_batch(
             "
@@ -313,106 +355,26 @@ fn apply_schema_v1(connection: &Connection) -> Result<(), String> {
                 updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
 
-            CREATE TABLE manga (
-                id TEXT PRIMARY KEY,
-                title TEXT NOT NULL,
-                authors_json TEXT NOT NULL,
-                status TEXT NOT NULL,
-                source_id TEXT NOT NULL,
-                created_at TEXT NOT NULL,
-                updated_at TEXT NOT NULL,
-                FOREIGN KEY (source_id) REFERENCES source(id) ON DELETE RESTRICT
-            );
-
-            CREATE TABLE chapter (
-                id TEXT PRIMARY KEY,
-                manga_id TEXT NOT NULL,
-                title TEXT NOT NULL,
-                chapter_index INTEGER NOT NULL,
-                source_id TEXT NOT NULL,
-                created_at TEXT NOT NULL,
-                updated_at TEXT NOT NULL,
-                FOREIGN KEY (manga_id) REFERENCES manga(id) ON DELETE CASCADE,
-                FOREIGN KEY (source_id) REFERENCES source(id) ON DELETE RESTRICT
-            );
-
-            CREATE TABLE page (
-                id TEXT PRIMARY KEY,
-                chapter_id TEXT NOT NULL,
-                page_index INTEGER NOT NULL,
-                resource_json TEXT NOT NULL,
-                display_name TEXT NOT NULL,
-                width INTEGER,
-                height INTEGER,
-                FOREIGN KEY (chapter_id) REFERENCES chapter(id) ON DELETE CASCADE
-            );
-
-            CREATE TABLE library_item (
-                id TEXT PRIMARY KEY,
-                manga_id TEXT NOT NULL UNIQUE,
-                title TEXT NOT NULL,
-                favorite INTEGER NOT NULL CHECK (favorite IN (0, 1)),
-                tags_json TEXT NOT NULL,
-                rating REAL CHECK (rating IS NULL OR (rating >= 0 AND rating <= 5)),
-                last_read_at TEXT,
-                created_at TEXT NOT NULL,
-                updated_at TEXT NOT NULL,
-                FOREIGN KEY (manga_id) REFERENCES manga(id) ON DELETE CASCADE
-            );
-
-            CREATE TABLE reading_progress (
-                chapter_id TEXT PRIMARY KEY,
-                page_id TEXT,
-                page_index INTEGER NOT NULL,
-                page_count INTEGER NOT NULL,
-                completed INTEGER NOT NULL CHECK (completed IN (0, 1)),
-                updated_at TEXT NOT NULL,
-                FOREIGN KEY (chapter_id) REFERENCES chapter(id) ON DELETE CASCADE,
-                FOREIGN KEY (page_id) REFERENCES page(id) ON DELETE SET NULL
-            );
-
-            CREATE INDEX idx_manga_source_id ON manga(source_id);
-            CREATE INDEX idx_chapter_manga_order ON chapter(manga_id, chapter_index);
-            CREATE INDEX idx_page_chapter_order ON page(chapter_id, page_index);
-            CREATE INDEX idx_library_item_updated_at ON library_item(updated_at);
-            PRAGMA user_version = 1;
-            ",
-        )
-        .map_err(|error| format!("Failed to initialize database schema: {error}"))
-}
-
-fn apply_schema_v2(connection: &Connection) -> Result<(), String> {
-    let transaction = connection
-        .unchecked_transaction()
-        .map_err(|error| format!("Failed to start schema v2 migration: {error}"))?;
-
-    transaction
-        .execute_batch(
-            "
             CREATE TABLE series (
                 id TEXT PRIMARY KEY,
-                legacy_manga_id TEXT NOT NULL UNIQUE,
                 title TEXT NOT NULL,
                 authors_json TEXT NOT NULL,
                 status TEXT NOT NULL,
                 source_id TEXT NOT NULL,
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL,
-                FOREIGN KEY (legacy_manga_id) REFERENCES manga(id) ON DELETE CASCADE,
                 FOREIGN KEY (source_id) REFERENCES source(id) ON DELETE RESTRICT
             );
 
             CREATE TABLE book (
                 id TEXT PRIMARY KEY,
                 series_id TEXT NOT NULL,
-                legacy_chapter_id TEXT NOT NULL UNIQUE,
                 title TEXT NOT NULL,
                 book_index INTEGER NOT NULL,
                 source_id TEXT NOT NULL,
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL,
                 FOREIGN KEY (series_id) REFERENCES series(id) ON DELETE CASCADE,
-                FOREIGN KEY (legacy_chapter_id) REFERENCES chapter(id) ON DELETE CASCADE,
                 FOREIGN KEY (source_id) REFERENCES source(id) ON DELETE RESTRICT
             );
 
@@ -439,175 +401,120 @@ fn apply_schema_v2(connection: &Connection) -> Result<(), String> {
                 FOREIGN KEY (source_id) REFERENCES source(id) ON DELETE RESTRICT
             );
 
-            ALTER TABLE page ADD COLUMN asset_id TEXT REFERENCES asset(id) ON DELETE CASCADE;
-            ALTER TABLE library_item ADD COLUMN series_id TEXT REFERENCES series(id) ON DELETE CASCADE;
-            ALTER TABLE reading_progress ADD COLUMN release_id TEXT REFERENCES \"release\"(id) ON DELETE CASCADE;
-
-            INSERT INTO series (
-                id, legacy_manga_id, title, authors_json, status, source_id, created_at, updated_at
-            )
-            SELECT
-                CASE
-                    WHEN manga.id LIKE 'manga:%' THEN 'series:' || substr(manga.id, 7)
-                    ELSE 'series:legacy:' || manga.id
-                END,
-                manga.id,
-                manga.title,
-                manga.authors_json,
-                manga.status,
-                manga.source_id,
-                manga.created_at,
-                manga.updated_at
-            FROM manga;
-
-            INSERT INTO book (
-                id, series_id, legacy_chapter_id, title, book_index, source_id, created_at, updated_at
-            )
-            SELECT
-                CASE
-                    WHEN chapter.id LIKE 'chapter:%' THEN 'book:' || substr(chapter.id, 9)
-                    ELSE 'book:legacy:' || chapter.id
-                END,
-                series.id,
-                chapter.id,
-                chapter.title,
-                chapter.chapter_index,
-                chapter.source_id,
-                chapter.created_at,
-                chapter.updated_at
-            FROM chapter
-            INNER JOIN series ON series.legacy_manga_id = chapter.manga_id;
-
-            INSERT INTO \"release\" (
-                id, book_id, title, source_id, is_preferred, created_at, updated_at
-            )
-            SELECT
-                CASE
-                    WHEN chapter.id LIKE 'chapter:%' THEN 'release:' || substr(chapter.id, 9) || ':default'
-                    ELSE 'release:legacy:' || chapter.id || ':default'
-                END,
-                book.id,
-                chapter.title,
-                chapter.source_id,
-                1,
-                chapter.created_at,
-                chapter.updated_at
-            FROM chapter
-            INNER JOIN book ON book.legacy_chapter_id = chapter.id;
-
-            INSERT INTO asset (
-                id, release_id, source_id, kind, created_at, updated_at
-            )
-            SELECT
-                CASE
-                    WHEN chapter.id LIKE 'chapter:%' THEN 'asset:' || substr(chapter.id, 9) || ':default'
-                    ELSE 'asset:legacy:' || chapter.id || ':default'
-                END,
-                \"release\".id,
-                chapter.source_id,
-                CASE source.kind
-                    WHEN 'local-folder' THEN 'folder'
-                    WHEN 'local-archive' THEN 'archive'
-                    WHEN 'generated' THEN 'generated'
-                    ELSE 'remote'
-                END,
-                chapter.created_at,
-                chapter.updated_at
-            FROM chapter
-            INNER JOIN book ON book.legacy_chapter_id = chapter.id
-            INNER JOIN \"release\" ON \"release\".book_id = book.id
-            INNER JOIN source ON source.id = chapter.source_id;
-
-            UPDATE page
-            SET asset_id = (
-                SELECT asset.id
-                FROM book
-                INNER JOIN \"release\" ON \"release\".book_id = book.id
-                INNER JOIN asset ON asset.release_id = \"release\".id
-                WHERE book.legacy_chapter_id = page.chapter_id
+            CREATE TABLE page (
+                id TEXT PRIMARY KEY,
+                asset_id TEXT NOT NULL,
+                page_index INTEGER NOT NULL,
+                resource_json TEXT NOT NULL,
+                display_name TEXT NOT NULL,
+                width INTEGER,
+                height INTEGER,
+                FOREIGN KEY (asset_id) REFERENCES asset(id) ON DELETE CASCADE
             );
 
-            UPDATE library_item
-            SET series_id = (
-                SELECT series.id
-                FROM series
-                WHERE series.legacy_manga_id = library_item.manga_id
+            CREATE TABLE library_item (
+                id TEXT PRIMARY KEY,
+                series_id TEXT NOT NULL UNIQUE,
+                title TEXT NOT NULL,
+                favorite INTEGER NOT NULL CHECK (favorite IN (0, 1)),
+                tags_json TEXT NOT NULL,
+                rating REAL CHECK (rating IS NULL OR (rating >= 0 AND rating <= 5)),
+                last_read_at TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                FOREIGN KEY (series_id) REFERENCES series(id) ON DELETE CASCADE
             );
 
-            UPDATE reading_progress
-            SET release_id = (
-                SELECT \"release\".id
-                FROM book
-                INNER JOIN \"release\" ON \"release\".book_id = book.id
-                WHERE book.legacy_chapter_id = reading_progress.chapter_id
+            CREATE TABLE reading_progress (
+                release_id TEXT PRIMARY KEY,
+                page_id TEXT,
+                page_index INTEGER NOT NULL,
+                page_count INTEGER NOT NULL,
+                completed INTEGER NOT NULL CHECK (completed IN (0, 1)),
+                updated_at TEXT NOT NULL,
+                FOREIGN KEY (release_id) REFERENCES \"release\"(id) ON DELETE CASCADE,
+                FOREIGN KEY (page_id) REFERENCES page(id) ON DELETE SET NULL
             );
 
             CREATE INDEX idx_series_source_id ON series(source_id);
             CREATE INDEX idx_book_series_order ON book(series_id, book_index);
-            CREATE INDEX idx_release_book_id ON \"release\"(book_id);
+            CREATE INDEX idx_release_book_preferred ON \"release\"(book_id, is_preferred);
             CREATE INDEX idx_asset_release_id ON asset(release_id);
             CREATE INDEX idx_page_asset_order ON page(asset_id, page_index);
-            CREATE INDEX idx_library_item_series_id ON library_item(series_id);
-            CREATE INDEX idx_reading_progress_release_id ON reading_progress(release_id);
+            CREATE INDEX idx_library_item_updated_at ON library_item(updated_at);
             ",
         )
-        .map_err(|error| format!("Failed to apply schema v2 migration: {error}"))?;
-
-    validate_v2_migration(&transaction)?;
-    transaction
-        .pragma_update(None, "user_version", SCHEMA_VERSION)
-        .map_err(|error| format!("Failed to record schema v2 migration: {error}"))?;
-    transaction
-        .commit()
-        .map_err(|error| format!("Failed to commit schema v2 migration: {error}"))
+        .map_err(|error| format!("Failed to create target schema v1: {error}"))
 }
 
-fn validate_v2_migration(connection: &Connection) -> Result<(), String> {
-    for (legacy_table, target_table) in [
-        ("manga", "series"),
-        ("chapter", "book"),
-        ("chapter", "release"),
-        ("chapter", "asset"),
-    ] {
-        let legacy_count = row_count(connection, legacy_table)?;
-        let target_count = row_count(connection, target_table)?;
-
-        if legacy_count != target_count {
-            return Err(format!(
-                "Failed to validate schema v2 migration: {legacy_table} has {legacy_count} rows but {target_table} has {target_count}"
-            ));
-        }
-    }
-
-    for (table, column) in [
-        ("page", "asset_id"),
-        ("library_item", "series_id"),
-        ("reading_progress", "release_id"),
-    ] {
-        let missing_count: i64 = connection
-            .query_row(
-                &format!("SELECT COUNT(*) FROM \"{table}\" WHERE \"{column}\" IS NULL"),
-                [],
-                |row| row.get(0),
-            )
-            .map_err(|error| format!("Failed to validate schema v2 {table}.{column}: {error}"))?;
-
-        if missing_count != 0 {
-            return Err(format!(
-                "Failed to validate schema v2 migration: {table}.{column} has {missing_count} missing references"
-            ));
-        }
-    }
-
-    Ok(())
+fn is_target_schema_v1(connection: &Connection) -> Result<bool, String> {
+    Ok(schema_table_exists(connection, "series")?
+        && schema_table_exists(connection, "book")?
+        && schema_table_exists(connection, "release")?
+        && schema_table_exists(connection, "asset")?
+        && schema_column_exists(connection, "page", "asset_id")?
+        && schema_column_exists(connection, "library_item", "series_id")?
+        && schema_column_exists(connection, "reading_progress", "release_id")?
+        && !schema_table_exists(connection, "manga")?
+        && !schema_table_exists(connection, "chapter")?)
 }
 
-fn row_count(connection: &Connection, table: &str) -> Result<i64, String> {
+fn is_known_draft_schema(connection: &Connection) -> Result<bool, String> {
+    Ok(schema_table_exists(connection, "source")?
+        && schema_column_exists(connection, "manga", "authors_json")?
+        && schema_column_exists(connection, "manga", "source_id")?
+        && schema_column_exists(connection, "chapter", "manga_id")?
+        && schema_column_exists(connection, "chapter", "chapter_index")?
+        && schema_column_exists(connection, "page", "chapter_id")?
+        && schema_column_exists(connection, "library_item", "manga_id")?
+        && schema_column_exists(connection, "reading_progress", "chapter_id")?)
+}
+
+fn has_user_tables(connection: &Connection) -> Result<bool, String> {
     connection
-        .query_row(&format!("SELECT COUNT(*) FROM \"{table}\""), [], |row| {
-            row.get(0)
-        })
-        .map_err(|error| format!("Failed to count {table} rows: {error}"))
+        .query_row(
+            "
+            SELECT EXISTS(
+                SELECT 1 FROM sqlite_master
+                WHERE type = 'table'
+                  AND name NOT LIKE 'sqlite_%'
+            )
+            ",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(|error| format!("Failed to inspect database tables: {error}"))
+}
+
+fn schema_table_exists(connection: &Connection, table: &str) -> Result<bool, String> {
+    connection
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
+            params![table],
+            |row| row.get(0),
+        )
+        .map_err(|error| format!("Failed to inspect table {table}: {error}"))
+}
+
+fn schema_column_exists(
+    connection: &Connection,
+    table: &str,
+    column: &str,
+) -> Result<bool, String> {
+    let mut statement = connection
+        .prepare(&format!("PRAGMA table_info(\"{table}\")"))
+        .map_err(|error| format!("Failed to inspect columns for {table}: {error}"))?;
+    let columns = statement
+        .query_map([], |row| row.get::<_, String>(1))
+        .map_err(|error| format!("Failed to query columns for {table}: {error}"))?;
+
+    for name in columns {
+        if name.map_err(|error| format!("Failed to read column for {table}: {error}"))? == column {
+            return Ok(true);
+        }
+    }
+
+    Ok(false)
 }
 
 pub(super) fn upsert_library_snapshot(
@@ -617,15 +524,23 @@ pub(super) fn upsert_library_snapshot(
     let transaction = connection
         .transaction()
         .map_err(|error| format!("Failed to start database transaction: {error}"))?;
+    let identity = content_identity_from_snapshot(snapshot);
 
     upsert_source(&transaction, &snapshot.source)?;
-    upsert_source(&transaction, &snapshot.manga.source)?;
-    upsert_manga(&transaction, &snapshot.manga)?;
-    upsert_series_from_manga(&transaction, &snapshot.manga)?;
-    for chapter in &snapshot.chapters {
-        upsert_source(&transaction, &chapter.source)?;
-        upsert_chapter(&transaction, chapter)?;
-        upsert_book_hierarchy_from_chapter(&transaction, chapter)?;
+    upsert_source(&transaction, &identity.series.source)?;
+    upsert_series(&transaction, &identity.series)?;
+
+    for book in &identity.books {
+        upsert_source(&transaction, &book.source)?;
+        upsert_book(&transaction, book)?;
+    }
+    for release in &identity.releases {
+        upsert_source(&transaction, &release.source)?;
+        upsert_release(&transaction, release)?;
+    }
+    for asset in &identity.assets {
+        upsert_source(&transaction, &asset.source)?;
+        upsert_asset(&transaction, asset)?;
     }
     for page in &snapshot.pages {
         upsert_page(&transaction, page)?;
@@ -654,45 +569,16 @@ fn upsert_source(connection: &Connection, source: &SourceRef) -> Result<(), Stri
         .map_err(|error| format!("Failed to upsert source: {error}"))
 }
 
-fn upsert_manga(connection: &Connection, manga: &MangaRecord) -> Result<(), String> {
-    let authors_json = serialize_json(&manga.authors)?;
-    connection
-        .execute(
-            "
-            INSERT INTO manga (id, title, authors_json, status, source_id, created_at, updated_at)
-            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-            ON CONFLICT(id) DO UPDATE SET
-                title = excluded.title,
-                authors_json = excluded.authors_json,
-                status = excluded.status,
-                source_id = excluded.source_id,
-                updated_at = excluded.updated_at
-            ",
-            params![
-                manga.id,
-                manga.title,
-                authors_json,
-                manga.status,
-                manga.source.id,
-                manga.created_at,
-                manga.updated_at
-            ],
-        )
-        .map(|_| ())
-        .map_err(|error| format!("Failed to upsert manga: {error}"))
-}
-
-fn upsert_series_from_manga(connection: &Connection, manga: &MangaRecord) -> Result<(), String> {
-    let authors_json = serialize_json(&manga.authors)?;
+fn upsert_series(connection: &Connection, series: &SeriesRecord) -> Result<(), String> {
+    let authors_json = serialize_json(&series.authors)?;
     connection
         .execute(
             "
             INSERT INTO series (
-                id, legacy_manga_id, title, authors_json, status, source_id, created_at, updated_at
+                id, title, authors_json, status, source_id, created_at, updated_at
             )
-            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
             ON CONFLICT(id) DO UPDATE SET
-                legacy_manga_id = excluded.legacy_manga_id,
                 title = excluded.title,
                 authors_json = excluded.authors_json,
                 status = excluded.status,
@@ -700,89 +586,56 @@ fn upsert_series_from_manga(connection: &Connection, manga: &MangaRecord) -> Res
                 updated_at = excluded.updated_at
             ",
             params![
-                series_id_from_manga_id(&manga.id),
-                manga.id,
-                manga.title,
+                series.id,
+                series.title,
                 authors_json,
-                manga.status,
-                manga.source.id,
-                manga.created_at,
-                manga.updated_at,
+                series.status,
+                series.source.id,
+                series.created_at,
+                series.updated_at,
             ],
         )
         .map(|_| ())
-        .map_err(|error| format!("Failed to upsert series compatibility record: {error}"))
+        .map_err(|error| format!("Failed to upsert series: {error}"))
 }
 
-fn upsert_chapter(connection: &Connection, chapter: &ChapterRecord) -> Result<(), String> {
-    connection
-        .execute(
-            "
-            INSERT INTO chapter (id, manga_id, title, chapter_index, source_id, created_at, updated_at)
-            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-            ON CONFLICT(id) DO UPDATE SET
-                manga_id = excluded.manga_id,
-                title = excluded.title,
-                chapter_index = excluded.chapter_index,
-                source_id = excluded.source_id,
-                updated_at = excluded.updated_at
-            ",
-            params![
-                chapter.id,
-                chapter.manga_id,
-                chapter.title,
-                chapter.index,
-                chapter.source.id,
-                chapter.created_at,
-                chapter.updated_at
-            ],
-        )
-        .map(|_| ())
-        .map_err(|error| format!("Failed to upsert chapter: {error}"))
-}
-
-fn upsert_book_hierarchy_from_chapter(
-    connection: &Connection,
-    chapter: &ChapterRecord,
-) -> Result<(), String> {
-    let book_id = book_id_from_chapter_id(&chapter.id);
-    let release_id = release_id_from_chapter_id(&chapter.id);
-
+fn upsert_book(connection: &Connection, book: &BookRecord) -> Result<(), String> {
     connection
         .execute(
             "
             INSERT INTO book (
-                id, series_id, legacy_chapter_id, title, book_index, source_id, created_at, updated_at
+                id, series_id, title, book_index, source_id, created_at, updated_at
             )
-            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
             ON CONFLICT(id) DO UPDATE SET
                 series_id = excluded.series_id,
-                legacy_chapter_id = excluded.legacy_chapter_id,
                 title = excluded.title,
                 book_index = excluded.book_index,
                 source_id = excluded.source_id,
                 updated_at = excluded.updated_at
             ",
             params![
-                book_id,
-                series_id_from_manga_id(&chapter.manga_id),
-                chapter.id,
-                chapter.title,
-                chapter.index,
-                chapter.source.id,
-                chapter.created_at,
-                chapter.updated_at,
+                book.id,
+                book.series_id,
+                book.title,
+                book.index,
+                book.source.id,
+                book.created_at,
+                book.updated_at,
             ],
         )
-        .map_err(|error| format!("Failed to upsert book compatibility record: {error}"))?;
+        .map(|_| ())
+        .map_err(|error| format!("Failed to upsert book: {error}"))
+}
 
+fn upsert_release(connection: &Connection, release: &ReleaseRecord) -> Result<(), String> {
     connection
         .execute(
             "
             INSERT INTO \"release\" (
                 id, book_id, title, source_id, is_preferred, created_at, updated_at
             )
-            VALUES (?1, ?2, ?3, ?4, 1, ?5, ?6)
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
             ON CONFLICT(id) DO UPDATE SET
                 book_id = excluded.book_id,
                 title = excluded.title,
@@ -791,16 +644,20 @@ fn upsert_book_hierarchy_from_chapter(
                 updated_at = excluded.updated_at
             ",
             params![
-                release_id,
-                book_id,
-                chapter.title,
-                chapter.source.id,
-                chapter.created_at,
-                chapter.updated_at,
+                release.id,
+                release.book_id,
+                release.title,
+                release.source.id,
+                bool_to_i64(release.preferred),
+                release.created_at,
+                release.updated_at,
             ],
         )
-        .map_err(|error| format!("Failed to upsert release compatibility record: {error}"))?;
+        .map(|_| ())
+        .map_err(|error| format!("Failed to upsert release: {error}"))
+}
 
+fn upsert_asset(connection: &Connection, asset: &AssetRecord) -> Result<(), String> {
     connection
         .execute(
             "
@@ -813,16 +670,16 @@ fn upsert_book_hierarchy_from_chapter(
                 updated_at = excluded.updated_at
             ",
             params![
-                asset_id_from_chapter_id(&chapter.id),
-                release_id,
-                chapter.source.id,
-                asset_kind_from_source_kind(&chapter.source.kind),
-                chapter.created_at,
-                chapter.updated_at,
+                asset.id,
+                asset.release_id,
+                asset.source.id,
+                asset.kind,
+                asset.created_at,
+                asset.updated_at,
             ],
         )
         .map(|_| ())
-        .map_err(|error| format!("Failed to upsert asset compatibility record: {error}"))
+        .map_err(|error| format!("Failed to upsert asset: {error}"))
 }
 
 fn upsert_page(connection: &Connection, page: &PageRecord) -> Result<(), String> {
@@ -831,27 +688,25 @@ fn upsert_page(connection: &Connection, page: &PageRecord) -> Result<(), String>
         .execute(
             "
             INSERT INTO page (
-                id, chapter_id, page_index, resource_json, display_name, width, height, asset_id
+                id, asset_id, page_index, resource_json, display_name, width, height
             )
-            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
             ON CONFLICT(id) DO UPDATE SET
-                chapter_id = excluded.chapter_id,
+                asset_id = excluded.asset_id,
                 page_index = excluded.page_index,
                 resource_json = excluded.resource_json,
                 display_name = excluded.display_name,
                 width = excluded.width,
-                height = excluded.height,
-                asset_id = excluded.asset_id
+                height = excluded.height
             ",
             params![
                 page.id,
-                page.chapter_id,
+                asset_id_from_chapter_id(&page.chapter_id),
                 page.index,
                 resource_json,
                 page.display_name,
                 page.width,
                 page.height,
-                asset_id_from_chapter_id(&page.chapter_id),
             ],
         )
         .map(|_| ())
@@ -864,23 +719,21 @@ fn upsert_library_item(connection: &Connection, item: &LibraryItemRecord) -> Res
         .execute(
             "
             INSERT INTO library_item (
-                id, manga_id, title, favorite, tags_json, rating, last_read_at, created_at, updated_at,
-                series_id
+                id, series_id, title, favorite, tags_json, rating, last_read_at, created_at, updated_at
             )
-            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
             ON CONFLICT(id) DO UPDATE SET
-                manga_id = excluded.manga_id,
+                series_id = excluded.series_id,
                 title = excluded.title,
                 favorite = excluded.favorite,
                 tags_json = excluded.tags_json,
                 rating = excluded.rating,
                 last_read_at = excluded.last_read_at,
-                updated_at = excluded.updated_at,
-                series_id = excluded.series_id
+                updated_at = excluded.updated_at
             ",
             params![
                 item.id,
-                item.manga_id,
+                series_id_from_manga_id(&item.manga_id),
                 item.title,
                 bool_to_i64(item.favorite),
                 tags_json,
@@ -888,7 +741,6 @@ fn upsert_library_item(connection: &Connection, item: &LibraryItemRecord) -> Res
                 item.last_read_at,
                 item.created_at,
                 item.updated_at,
-                series_id_from_manga_id(&item.manga_id),
             ],
         )
         .map(|_| ())
@@ -899,54 +751,79 @@ fn get_library_snapshot(
     connection: &Connection,
     manga_id: &str,
 ) -> Result<Option<LibrarySnapshot>, String> {
-    let manga = get_manga(connection, manga_id)?;
-    let Some(manga) = manga else {
+    let series_id = series_id_from_manga_id(manga_id);
+    let Some(series) = get_series(connection, &series_id)? else {
         return Ok(None);
     };
-
-    let source = manga.source.clone();
-    let chapters = get_chapters(connection, manga_id)?;
+    let books = get_books(connection, &series_id)?;
+    let releases = get_releases(connection, &series_id)?;
+    let assets = get_assets(connection, &series_id)?;
+    let mut chapters = Vec::with_capacity(books.len());
     let mut pages = Vec::new();
-    for chapter in &chapters {
-        pages.extend(get_pages(connection, &chapter.id)?);
-    }
-    let library_item = get_library_item(connection, manga_id)?;
 
-    let mut snapshot = LibrarySnapshot {
+    for book in &books {
+        let chapter_id = chapter_id_from_book_id(&book.id);
+        chapters.push(ChapterRecord {
+            id: chapter_id.clone(),
+            manga_id: manga_id_from_series_id(&series.id),
+            title: book.title.clone(),
+            index: book.index,
+            source: book.source.clone(),
+            created_at: book.created_at.clone(),
+            updated_at: book.updated_at.clone(),
+        });
+        pages.extend(get_pages_for_book(connection, &book.id, &chapter_id)?);
+    }
+
+    let manga = MangaRecord {
+        id: manga_id_from_series_id(&series.id),
+        title: series.title.clone(),
+        authors: series.authors.clone(),
+        status: series.status.clone(),
+        source: series.source.clone(),
+        created_at: series.created_at.clone(),
+        updated_at: series.updated_at.clone(),
+    };
+    let library_item = get_library_item(connection, &series_id)?;
+    let source = series.source.clone();
+
+    Ok(Some(LibrarySnapshot {
         source,
         manga,
         chapters,
         pages,
         library_item,
-        identity: None,
-    };
-    snapshot.identity = Some(content_identity_from_snapshot(&snapshot));
-
-    Ok(Some(snapshot))
+        identity: Some(ContentIdentityRecord {
+            series,
+            books,
+            releases,
+            assets,
+        }),
+    }))
 }
 
-fn get_manga(connection: &Connection, manga_id: &str) -> Result<Option<MangaRecord>, String> {
+fn get_series(connection: &Connection, series_id: &str) -> Result<Option<SeriesRecord>, String> {
     connection
         .query_row(
             "
             SELECT
-                manga.id,
-                manga.title,
-                manga.authors_json,
-                manga.status,
-                manga.created_at,
-                manga.updated_at,
+                series.id,
+                series.title,
+                series.authors_json,
+                series.status,
+                series.created_at,
+                series.updated_at,
                 source.id,
                 source.kind,
                 source.name
-            FROM manga
-            INNER JOIN source ON source.id = manga.source_id
-            WHERE manga.id = ?1
+            FROM series
+            INNER JOIN source ON source.id = series.source_id
+            WHERE series.id = ?1
             ",
-            params![manga_id],
+            params![series_id],
             |row| {
                 let authors_json: String = row.get(2)?;
-                Ok(MangaRecord {
+                Ok(SeriesRecord {
                     id: row.get(0)?,
                     title: row.get(1)?,
                     authors: deserialize_json(&authors_json).map_err(json_error_to_sql)?,
@@ -962,36 +839,35 @@ fn get_manga(connection: &Connection, manga_id: &str) -> Result<Option<MangaReco
             },
         )
         .optional()
-        .map_err(|error| format!("Failed to read manga: {error}"))
+        .map_err(|error| format!("Failed to read series: {error}"))
 }
 
-fn get_chapters(connection: &Connection, manga_id: &str) -> Result<Vec<ChapterRecord>, String> {
+fn get_books(connection: &Connection, series_id: &str) -> Result<Vec<BookRecord>, String> {
     let mut statement = connection
         .prepare(
             "
             SELECT
-                chapter.id,
-                chapter.manga_id,
-                chapter.title,
-                chapter.chapter_index,
-                chapter.created_at,
-                chapter.updated_at,
+                book.id,
+                book.series_id,
+                book.title,
+                book.book_index,
+                book.created_at,
+                book.updated_at,
                 source.id,
                 source.kind,
                 source.name
-            FROM chapter
-            INNER JOIN source ON source.id = chapter.source_id
-            WHERE chapter.manga_id = ?1
-            ORDER BY chapter.chapter_index ASC
+            FROM book
+            INNER JOIN source ON source.id = book.source_id
+            WHERE book.series_id = ?1
+            ORDER BY book.book_index ASC, book.id ASC
             ",
         )
-        .map_err(|error| format!("Failed to prepare chapter query: {error}"))?;
-
+        .map_err(|error| format!("Failed to prepare book query: {error}"))?;
     let rows = statement
-        .query_map(params![manga_id], |row| {
-            Ok(ChapterRecord {
+        .query_map(params![series_id], |row| {
+            Ok(BookRecord {
                 id: row.get(0)?,
-                manga_id: row.get(1)?,
+                series_id: row.get(1)?,
                 title: row.get(2)?,
                 index: row.get(3)?,
                 created_at: row.get(4)?,
@@ -1003,34 +879,131 @@ fn get_chapters(connection: &Connection, manga_id: &str) -> Result<Vec<ChapterRe
                 },
             })
         })
-        .map_err(|error| format!("Failed to read chapters: {error}"))?;
+        .map_err(|error| format!("Failed to read books: {error}"))?;
 
-    collect_rows(rows, "chapter")
+    collect_rows(rows, "book")
 }
 
-fn get_pages(connection: &Connection, chapter_id: &str) -> Result<Vec<PageRecord>, String> {
+fn get_releases(connection: &Connection, series_id: &str) -> Result<Vec<ReleaseRecord>, String> {
     let mut statement = connection
         .prepare(
             "
-            SELECT id, chapter_id, page_index, resource_json, display_name, width, height
+            SELECT
+                \"release\".id,
+                \"release\".book_id,
+                \"release\".title,
+                \"release\".is_preferred,
+                \"release\".created_at,
+                \"release\".updated_at,
+                source.id,
+                source.kind,
+                source.name
+            FROM \"release\"
+            INNER JOIN book ON book.id = \"release\".book_id
+            INNER JOIN source ON source.id = \"release\".source_id
+            WHERE book.series_id = ?1
+            ORDER BY book.book_index ASC, \"release\".is_preferred DESC, \"release\".id ASC
+            ",
+        )
+        .map_err(|error| format!("Failed to prepare release query: {error}"))?;
+    let rows = statement
+        .query_map(params![series_id], |row| {
+            let preferred: i64 = row.get(3)?;
+            Ok(ReleaseRecord {
+                id: row.get(0)?,
+                book_id: row.get(1)?,
+                title: row.get(2)?,
+                preferred: preferred != 0,
+                created_at: row.get(4)?,
+                updated_at: row.get(5)?,
+                source: SourceRef {
+                    id: row.get(6)?,
+                    kind: row.get(7)?,
+                    name: row.get(8)?,
+                },
+            })
+        })
+        .map_err(|error| format!("Failed to read releases: {error}"))?;
+
+    collect_rows(rows, "release")
+}
+
+fn get_assets(connection: &Connection, series_id: &str) -> Result<Vec<AssetRecord>, String> {
+    let mut statement = connection
+        .prepare(
+            "
+            SELECT
+                asset.id,
+                asset.release_id,
+                asset.kind,
+                asset.created_at,
+                asset.updated_at,
+                source.id,
+                source.kind,
+                source.name
+            FROM asset
+            INNER JOIN \"release\" ON \"release\".id = asset.release_id
+            INNER JOIN book ON book.id = \"release\".book_id
+            INNER JOIN source ON source.id = asset.source_id
+            WHERE book.series_id = ?1
+            ORDER BY book.book_index ASC, asset.id ASC
+            ",
+        )
+        .map_err(|error| format!("Failed to prepare asset query: {error}"))?;
+    let rows = statement
+        .query_map(params![series_id], |row| {
+            Ok(AssetRecord {
+                id: row.get(0)?,
+                release_id: row.get(1)?,
+                kind: row.get(2)?,
+                created_at: row.get(3)?,
+                updated_at: row.get(4)?,
+                source: SourceRef {
+                    id: row.get(5)?,
+                    kind: row.get(6)?,
+                    name: row.get(7)?,
+                },
+            })
+        })
+        .map_err(|error| format!("Failed to read assets: {error}"))?;
+
+    collect_rows(rows, "asset")
+}
+
+fn get_pages_for_book(
+    connection: &Connection,
+    book_id: &str,
+    chapter_id: &str,
+) -> Result<Vec<PageRecord>, String> {
+    let mut statement = connection
+        .prepare(
+            "
+            SELECT
+                page.id,
+                page.page_index,
+                page.resource_json,
+                page.display_name,
+                page.width,
+                page.height
             FROM page
-            WHERE chapter_id = ?1
-            ORDER BY page_index ASC
+            INNER JOIN asset ON asset.id = page.asset_id
+            INNER JOIN \"release\" ON \"release\".id = asset.release_id
+            WHERE \"release\".book_id = ?1 AND \"release\".is_preferred = 1
+            ORDER BY page.page_index ASC, page.id ASC
             ",
         )
         .map_err(|error| format!("Failed to prepare page query: {error}"))?;
-
     let rows = statement
-        .query_map(params![chapter_id], |row| {
-            let resource_json: String = row.get(3)?;
+        .query_map(params![book_id], |row| {
+            let resource_json: String = row.get(2)?;
             Ok(PageRecord {
                 id: row.get(0)?,
-                chapter_id: row.get(1)?,
-                index: row.get(2)?,
+                chapter_id: chapter_id.to_string(),
+                index: row.get(1)?,
                 resource: deserialize_json(&resource_json).map_err(json_error_to_sql)?,
-                display_name: row.get(4)?,
-                width: row.get(5)?,
-                height: row.get(6)?,
+                display_name: row.get(3)?,
+                width: row.get(4)?,
+                height: row.get(5)?,
             })
         })
         .map_err(|error| format!("Failed to read pages: {error}"))?;
@@ -1038,21 +1011,22 @@ fn get_pages(connection: &Connection, chapter_id: &str) -> Result<Vec<PageRecord
     collect_rows(rows, "page")
 }
 
-fn get_library_item(connection: &Connection, manga_id: &str) -> Result<LibraryItemRecord, String> {
+fn get_library_item(connection: &Connection, series_id: &str) -> Result<LibraryItemRecord, String> {
     connection
         .query_row(
             "
-            SELECT id, manga_id, title, favorite, tags_json, rating, last_read_at, created_at, updated_at
+            SELECT id, series_id, title, favorite, tags_json, rating, last_read_at, created_at, updated_at
             FROM library_item
-            WHERE manga_id = ?1
+            WHERE series_id = ?1
             ",
-            params![manga_id],
+            params![series_id],
             |row| {
                 let tags_json: String = row.get(4)?;
                 let favorite: i64 = row.get(3)?;
+                let stored_series_id: String = row.get(1)?;
                 Ok(LibraryItemRecord {
                     id: row.get(0)?,
-                    manga_id: row.get(1)?,
+                    manga_id: manga_id_from_series_id(&stored_series_id),
                     title: row.get(2)?,
                     favorite: favorite != 0,
                     tags: deserialize_json(&tags_json).map_err(json_error_to_sql)?,
@@ -1070,21 +1044,20 @@ fn list_library_items(connection: &Connection) -> Result<Vec<LibraryItemRecord>,
     let mut statement = connection
         .prepare(
             "
-            SELECT id, manga_id, title, favorite, tags_json, rating, last_read_at, created_at, updated_at
+            SELECT id, series_id, title, favorite, tags_json, rating, last_read_at, created_at, updated_at
             FROM library_item
             ORDER BY updated_at DESC, title ASC
             ",
         )
         .map_err(|error| format!("Failed to prepare library item query: {error}"))?;
-
     let rows = statement
         .query_map([], |row| {
             let tags_json: String = row.get(4)?;
             let favorite: i64 = row.get(3)?;
-
+            let series_id: String = row.get(1)?;
             Ok(LibraryItemRecord {
                 id: row.get(0)?,
-                manga_id: row.get(1)?,
+                manga_id: manga_id_from_series_id(&series_id),
                 title: row.get(2)?,
                 favorite: favorite != 0,
                 tags: deserialize_json(&tags_json).map_err(json_error_to_sql)?,
@@ -1111,25 +1084,23 @@ fn upsert_reading_progress(
         .execute(
             "
             INSERT INTO reading_progress (
-                chapter_id, page_id, page_index, page_count, completed, updated_at, release_id
+                release_id, page_id, page_index, page_count, completed, updated_at
             )
-            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-            ON CONFLICT(chapter_id) DO UPDATE SET
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+            ON CONFLICT(release_id) DO UPDATE SET
                 page_id = excluded.page_id,
                 page_index = excluded.page_index,
                 page_count = excluded.page_count,
                 completed = excluded.completed,
-                updated_at = excluded.updated_at,
-                release_id = excluded.release_id
+                updated_at = excluded.updated_at
             ",
             params![
-                progress.chapter_id,
+                release_id_from_chapter_id(&progress.chapter_id),
                 progress.page_id,
                 progress.page_index,
                 progress.page_count,
                 bool_to_i64(progress.completed),
                 progress.updated_at,
-                release_id_from_chapter_id(&progress.chapter_id),
             ],
         )
         .map_err(|error| format!("Failed to upsert reading progress: {error}"))?;
@@ -1146,20 +1117,20 @@ fn get_reading_progress(
     connection
         .query_row(
             "
-            SELECT chapter_id, page_id, page_index, page_count, completed, updated_at
+            SELECT page_id, page_index, page_count, completed, updated_at
             FROM reading_progress
-            WHERE chapter_id = ?1
+            WHERE release_id = ?1
             ",
-            params![chapter_id],
+            params![release_id_from_chapter_id(chapter_id)],
             |row| {
-                let completed: i64 = row.get(4)?;
+                let completed: i64 = row.get(3)?;
                 Ok(ReadingProgressRecord {
-                    chapter_id: row.get(0)?,
-                    page_id: row.get(1)?,
-                    page_index: row.get(2)?,
-                    page_count: row.get(3)?,
+                    chapter_id: chapter_id.to_string(),
+                    page_id: row.get(0)?,
+                    page_index: row.get(1)?,
+                    page_count: row.get(2)?,
                     completed: completed != 0,
-                    updated_at: row.get(5)?,
+                    updated_at: row.get(4)?,
                 })
             },
         )
@@ -1228,8 +1199,16 @@ fn series_id_from_manga_id(manga_id: &str) -> String {
     compatibility_id(manga_id, "manga:", "series:", "series:legacy:", "")
 }
 
+fn manga_id_from_series_id(series_id: &str) -> String {
+    compatibility_id(series_id, "series:", "manga:", "manga:legacy:", "")
+}
+
 fn book_id_from_chapter_id(chapter_id: &str) -> String {
     compatibility_id(chapter_id, "chapter:", "book:", "book:legacy:", "")
+}
+
+fn chapter_id_from_book_id(book_id: &str) -> String {
+    compatibility_id(book_id, "book:", "chapter:", "chapter:legacy:", "")
 }
 
 fn release_id_from_chapter_id(chapter_id: &str) -> String {
@@ -1314,110 +1293,82 @@ mod tests {
         let first = initialize_database(&path).expect("first init");
         let second = initialize_database(&path).expect("second init");
 
-        assert_eq!(first.schema_version, 2);
-        assert_eq!(second.schema_version, 2);
+        assert_eq!(first.schema_version, 1);
+        assert_eq!(second.schema_version, 1);
         assert!(path.exists());
     }
 
     #[test]
-    fn migrates_v1_content_to_the_target_hierarchy_without_data_loss() {
+    fn replaces_the_known_draft_schema_instead_of_migrating_its_data() {
         let connection = Connection::open_in_memory().expect("database");
-        connection
-            .execute_batch("PRAGMA foreign_keys = ON;")
-            .expect("foreign keys");
-        apply_schema_v1(&connection).expect("v1 schema");
+        apply_known_draft_schema(&connection);
         insert_v1_fixture(&connection);
 
-        ensure_schema(&connection).expect("v2 migration");
+        ensure_schema(&connection).expect("draft reset");
 
-        assert_eq!(current_schema_version(&connection).expect("version"), 2);
-        assert_eq!(table_count(&connection, "manga"), 1);
-        assert_eq!(table_count(&connection, "chapter"), 1);
-        assert_eq!(table_count(&connection, "page"), 1);
-        assert_eq!(table_count(&connection, "library_item"), 1);
-        assert_eq!(table_count(&connection, "reading_progress"), 1);
-
-        let migrated = connection
-            .query_row(
-                "
-                SELECT
-                    series.id,
-                    book.id,
-                    \"release\".id,
-                    asset.id,
-                    page.asset_id,
-                    library_item.series_id,
-                    reading_progress.release_id,
-                    asset.kind
-                FROM series
-                INNER JOIN book ON book.series_id = series.id
-                INNER JOIN \"release\" ON \"release\".book_id = book.id
-                INNER JOIN asset ON asset.release_id = \"release\".id
-                INNER JOIN page ON page.chapter_id = book.legacy_chapter_id
-                INNER JOIN library_item ON library_item.manga_id = series.legacy_manga_id
-                INNER JOIN reading_progress ON reading_progress.chapter_id = book.legacy_chapter_id
-                ",
-                [],
-                |row| {
-                    Ok((
-                        row.get::<_, String>(0)?,
-                        row.get::<_, String>(1)?,
-                        row.get::<_, String>(2)?,
-                        row.get::<_, String>(3)?,
-                        row.get::<_, String>(4)?,
-                        row.get::<_, String>(5)?,
-                        row.get::<_, String>(6)?,
-                        row.get::<_, String>(7)?,
-                    ))
-                },
-            )
-            .expect("migrated identity");
-
-        assert_eq!(
-            migrated,
-            (
-                "series:one".to_string(),
-                "book:one".to_string(),
-                "release:one:default".to_string(),
-                "asset:one:default".to_string(),
-                "asset:one:default".to_string(),
-                "series:one".to_string(),
-                "release:one:default".to_string(),
-                "folder".to_string(),
-            )
-        );
-    }
-
-    #[test]
-    fn v1_to_v2_migration_is_idempotent() {
-        let connection = Connection::open_in_memory().expect("database");
-        apply_schema_v1(&connection).expect("v1 schema");
-        insert_v1_fixture(&connection);
-
-        ensure_schema(&connection).expect("first migration");
-        ensure_schema(&connection).expect("second migration");
-
-        assert_eq!(table_count(&connection, "series"), 1);
-        assert_eq!(table_count(&connection, "book"), 1);
-        assert_eq!(table_count(&connection, "release"), 1);
-        assert_eq!(table_count(&connection, "asset"), 1);
-    }
-
-    #[test]
-    fn failed_v2_migration_rolls_back_partial_schema_changes() {
-        let connection = Connection::open_in_memory().expect("database");
-        apply_schema_v1(&connection).expect("v1 schema");
-        connection
-            .execute("CREATE INDEX idx_page_asset_order ON page(page_index)", [])
-            .expect("conflicting late migration index");
-
-        let error = ensure_schema(&connection).expect_err("migration must fail");
-
-        assert!(error.contains("schema v2"));
         assert_eq!(current_schema_version(&connection).expect("version"), 1);
+        assert!(!table_exists(&connection, "manga"));
+        assert!(!table_exists(&connection, "chapter"));
+        assert_eq!(table_count(&connection, "series"), 0);
+        assert_eq!(table_count(&connection, "book"), 0);
+        assert_eq!(table_count(&connection, "release"), 0);
+        assert_eq!(table_count(&connection, "asset"), 0);
+    }
+
+    #[test]
+    fn target_schema_v1_does_not_create_legacy_content_tables() {
+        let connection = Connection::open_in_memory().expect("database");
+
+        ensure_schema(&connection).expect("target schema");
+
+        assert_eq!(current_schema_version(&connection).expect("version"), 1);
+        assert!(!table_exists(&connection, "manga"));
+        assert!(!table_exists(&connection, "chapter"));
+        assert!(table_exists(&connection, "series"));
+        assert!(table_exists(&connection, "book"));
+        assert!(table_exists(&connection, "release"));
+        assert!(table_exists(&connection, "asset"));
+    }
+
+    #[test]
+    fn refuses_to_delete_an_unknown_database_schema() {
+        let connection = Connection::open_in_memory().expect("database");
+        connection
+            .execute_batch(
+                "
+                CREATE TABLE external_data (value TEXT NOT NULL);
+                INSERT INTO external_data (value) VALUES ('keep me');
+                ",
+            )
+            .expect("unknown schema fixture");
+
+        let error = ensure_schema(&connection).expect_err("unknown schema must be rejected");
+
+        assert!(error.contains("Unsupported database schema"));
+        assert_eq!(current_schema_version(&connection).expect("version"), 0);
+        assert!(table_exists(&connection, "external_data"));
+        assert_eq!(table_count(&connection, "external_data"), 1);
+    }
+
+    #[test]
+    fn refuses_to_reset_an_unknown_table_named_manga() {
+        let connection = Connection::open_in_memory().expect("database");
+        connection
+            .execute_batch(
+                "
+                CREATE TABLE manga (value TEXT NOT NULL);
+                INSERT INTO manga (value) VALUES ('keep me');
+                PRAGMA user_version = 1;
+                ",
+            )
+            .expect("unknown manga fixture");
+
+        let error = ensure_schema(&connection).expect_err("foreign manga table must be rejected");
+
+        assert!(error.contains("Unsupported database schema"));
+        assert_eq!(current_schema_version(&connection).expect("version"), 1);
+        assert_eq!(table_count(&connection, "manga"), 1);
         assert!(!table_exists(&connection, "series"));
-        assert!(!table_exists(&connection, "book"));
-        assert!(!column_exists(&connection, "page", "asset_id"));
     }
 
     #[test]
@@ -1436,7 +1387,7 @@ mod tests {
     }
 
     #[test]
-    fn compatibility_writes_keep_the_target_hierarchy_in_sync() {
+    fn writes_only_the_target_hierarchy() {
         let temp_dir = tempfile::tempdir().expect("temp dir");
         let path = temp_dir.path().join("library.sqlite3");
         let mut connection = open_database(&path).expect("database");
@@ -1448,6 +1399,8 @@ mod tests {
         assert_eq!(table_count(&connection, "book"), 1);
         assert_eq!(table_count(&connection, "release"), 1);
         assert_eq!(table_count(&connection, "asset"), 1);
+        assert!(!table_exists(&connection, "manga"));
+        assert!(!table_exists(&connection, "chapter"));
         assert_eq!(
             connection
                 .query_row(
@@ -1505,7 +1458,7 @@ mod tests {
         assert_eq!(
             connection
                 .query_row(
-                    "SELECT release_id FROM reading_progress WHERE chapter_id = 'chapter:one'",
+                    "SELECT release_id FROM reading_progress WHERE release_id = 'release:one:default'",
                     [],
                     |row| row.get::<_, String>(0),
                 )
@@ -1525,6 +1478,76 @@ mod tests {
         let items = list_library_items(&connection).expect("list items");
 
         assert_eq!(items, vec![snapshot.library_item]);
+    }
+
+    fn apply_known_draft_schema(connection: &Connection) {
+        connection
+            .execute_batch(
+                "
+                CREATE TABLE source (
+                    id TEXT PRIMARY KEY,
+                    kind TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                CREATE TABLE manga (
+                    id TEXT PRIMARY KEY,
+                    title TEXT NOT NULL,
+                    authors_json TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    source_id TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    FOREIGN KEY (source_id) REFERENCES source(id) ON DELETE RESTRICT
+                );
+                CREATE TABLE chapter (
+                    id TEXT PRIMARY KEY,
+                    manga_id TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    chapter_index INTEGER NOT NULL,
+                    source_id TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    FOREIGN KEY (manga_id) REFERENCES manga(id) ON DELETE CASCADE,
+                    FOREIGN KEY (source_id) REFERENCES source(id) ON DELETE RESTRICT
+                );
+                CREATE TABLE page (
+                    id TEXT PRIMARY KEY,
+                    chapter_id TEXT NOT NULL,
+                    page_index INTEGER NOT NULL,
+                    resource_json TEXT NOT NULL,
+                    display_name TEXT NOT NULL,
+                    width INTEGER,
+                    height INTEGER,
+                    FOREIGN KEY (chapter_id) REFERENCES chapter(id) ON DELETE CASCADE
+                );
+                CREATE TABLE library_item (
+                    id TEXT PRIMARY KEY,
+                    manga_id TEXT NOT NULL UNIQUE,
+                    title TEXT NOT NULL,
+                    favorite INTEGER NOT NULL CHECK (favorite IN (0, 1)),
+                    tags_json TEXT NOT NULL,
+                    rating REAL,
+                    last_read_at TEXT,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    FOREIGN KEY (manga_id) REFERENCES manga(id) ON DELETE CASCADE
+                );
+                CREATE TABLE reading_progress (
+                    chapter_id TEXT PRIMARY KEY,
+                    page_id TEXT,
+                    page_index INTEGER NOT NULL,
+                    page_count INTEGER NOT NULL,
+                    completed INTEGER NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    FOREIGN KEY (chapter_id) REFERENCES chapter(id) ON DELETE CASCADE,
+                    FOREIGN KEY (page_id) REFERENCES page(id) ON DELETE SET NULL
+                );
+                PRAGMA user_version = 1;
+                ",
+            )
+            .expect("known draft schema");
     }
 
     fn insert_v1_fixture(connection: &Connection) {
@@ -1649,17 +1672,6 @@ mod tests {
                 |row| row.get(0),
             )
             .expect("table exists")
-    }
-
-    fn column_exists(connection: &Connection, table: &str, column: &str) -> bool {
-        let mut statement = connection
-            .prepare(&format!("PRAGMA table_info(\"{table}\")"))
-            .expect("table info");
-        let exists = statement
-            .query_map([], |row| row.get::<_, String>(1))
-            .expect("columns")
-            .any(|name| name.expect("column") == column);
-        exists
     }
 
     fn fixture_snapshot() -> LibrarySnapshot {

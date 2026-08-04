@@ -26,7 +26,7 @@ InkNest 的核心判断是：阅读器体验、本地资料库、多来源接入
 │ library, reader, search, source, cloud, AI     │
 ├──────────────────────────────────────────────┤
 │ Domain Layer                                  │
-│ manga, chapter, page, source, progress, task   │
+│ series, book, release, asset, page, progress   │
 ├──────────────────────────────────────────────┤
 │ Infrastructure Layer                          │
 │ database, filesystem, archive, cache, network  │
@@ -93,7 +93,7 @@ React 前端只处理用户体验和轻量状态，不直接读写本地文件�
 - `Task`：导入、下载、索引、OCR、翻译、嵌字等可恢复任务。
 - `AiResult`：OCR 文本、翻译文本、文字区域、置信度、嵌字图和版本。
 
-当前代码中的 `Manga` 与 `Chapter` 是第一版过渡模型。迁移时分别映射到 `Series` 与 `Book`，不得直接删除已有资料库和阅读进度。
+当前代码中的 `Manga` 与 `Chapter` 是供现有 UI 使用的兼容 DTO，由持久化的 `Series` 与 `Book` 生成，不作为 SQLite 表。产品尚未发布，已知开发期草稿库允许重建；首次发布后再冻结 schema v1 并保护用户数据。
 
 ## 模块边界
 
@@ -467,7 +467,7 @@ User creates AI job
 
 ## 推荐落地顺序
 
-1. 把第一版 Manga/Chapter 模型迁移为 Series/Book/Release/Asset/Page 层级，并保留旧数据兼容。
+1. 以 schema v1 直接持久化 Series/Book/Release/Asset/Page，并通过 Manga/Chapter 兼容 DTO 保持当前 UI 可用。
 2. 实现名称解析、智能分组、版本识别、字段来源/锁定和自动化策略。
 3. 稳定自动/人工页面顺序和封面候选/人工封面，再实现本地文件夹与 ZIP/CBZ 的统一 `PageProvider`。
 4. 实现密码预检、按需解压、临时目录清理与资源诊断。

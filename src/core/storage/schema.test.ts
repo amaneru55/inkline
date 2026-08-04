@@ -10,9 +10,9 @@ const source = {
 
 describe("storage boundary schemas", () => {
   it("parses database info from the Rust boundary", () => {
-    expect(parseDatabaseInfo({ path: "D:/data/library.sqlite3", schemaVersion: 2 })).toEqual({
+    expect(parseDatabaseInfo({ path: "D:/data/library.sqlite3", schemaVersion: 1 })).toEqual({
       path: "D:/data/library.sqlite3",
-      schemaVersion: 2,
+      schemaVersion: 1,
     });
   });
 
